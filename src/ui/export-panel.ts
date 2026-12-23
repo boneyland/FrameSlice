@@ -1,4 +1,4 @@
-import { openInputs, type Recipe } from '../core/ffmpeg-command';
+import { openInputs, type Container, type Recipe } from '../core/ffmpeg-command';
 import { totalLength } from '../core/parts';
 import { formatTime } from '../core/time';
 import type { Clip } from '../media/clip';
@@ -10,6 +10,8 @@ import type { Player } from './player';
 import { captureFrame } from './result';
 
 const codecNames: Record<string, string> = { avc: 'H.264', hevc: 'H.265', vp9: 'VP9', vp8: 'VP8', av1: 'AV1' };
+
+const formatNames: Record<Container, string> = { mp4: 'MP4', webm: 'WebM', webp: 'WebP' };
 
 export function mountExport(clips: ReadonlyMap<SourceInfo, Clip>, editor: Editor, player: Player, signal: AbortSignal) {
   const start = byId<HTMLButtonElement>('export');
@@ -40,6 +42,9 @@ export function mountExport(clips: ReadonlyMap<SourceInfo, Clip>, editor: Editor
   setBusy(false);
   setRunning(false);
   mountEngineNote(clips, editor, signal);
+  editor.subscribe(({ container }) => {
+    start.textContent = `Export ${formatNames[container]}`;
+  });
 
   const run = async () => {
     let destination: Destination | null = null;
