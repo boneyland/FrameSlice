@@ -16,6 +16,7 @@ export function mountTimeline(clips: ReadonlyMap<SourceInfo, Clip>, editor: Edit
   const playhead = byId('playhead');
   const playButton = byId<HTMLButtonElement>('play');
   const clock = byId('clock');
+  const speed = byId<HTMLSelectElement>('speed');
   const length = byId('clip-length');
   const segments = byId('segments');
   const splitButton = byId<HTMLButtonElement>('split');
@@ -170,6 +171,8 @@ export function mountTimeline(clips: ReadonlyMap<SourceInfo, Clip>, editor: Edit
 
   playButton.addEventListener('click', () => player.toggle(), { signal });
   player.onTick(showTime);
+  speed.value = String(player.speed);
+  speed.addEventListener('change', () => (player.speed = Number(speed.value)), { signal });
 
   document.addEventListener(
     'keydown',

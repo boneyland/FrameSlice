@@ -68,6 +68,15 @@
               <svg class="icon-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" fill="currentColor" /></svg>
             </button>
             <span id="clock" class="number">0:00.00</span>
+            <select id="speed" class="number" aria-label="Preview speed" title="Preview speed. Doesn’t change the export.">
+              <option value="0.25">0.25×</option>
+              <option value="0.5">0.5×</option>
+              <option value="0.75">0.75×</option>
+              <option value="1" selected>1×</option>
+              <option value="1.5">1.5×</option>
+              <option value="2">2×</option>
+              <option value="4">4×</option>
+            </select>
             <div class="trim-fields">
               <label>Start <input id="trim-start-time" class="number" type="text" autocomplete="off" /></label>
               <button id="mark-start" type="button" title="Start at the playhead (I)">Set start</button>

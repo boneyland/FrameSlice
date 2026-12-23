@@ -15,6 +15,7 @@ export class Player {
   #file: SourceInfo;
   #frame = 0;
   #playing = false;
+  #speed = 1;
   /** The part being played. -1 when that has to be worked out from the time. */
   #part = -1;
 
@@ -45,6 +46,7 @@ export class Player {
     const { signal } = this;
     this.#videos.set(file, video);
     video.muted = this.editor.state.removeSound;
+    video.playbackRate = this.#speed;
     video.addEventListener('ended', () => video === this.video && this.#playing && this.#advance(), { signal });
     for (const type of ['play', 'pause', 'seeked', 'seeking', 'loadeddata']) {
       video.addEventListener(
@@ -82,6 +84,16 @@ export class Player {
 
   get playing(): boolean {
     return this.#playing;
+  }
+
+  /** How fast the preview plays, where 1 is normal. Not an edit, so exports ignore it. */
+  get speed(): number {
+    return this.#speed;
+  }
+
+  set speed(speed: number) {
+    this.#speed = speed;
+    for (const video of this.#videos.values()) video.playbackRate = speed;
   }
 
   /** Runs whenever the shown frame or the play state may have changed. */
