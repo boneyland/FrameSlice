@@ -14,6 +14,10 @@ describe('output size', () => {
   it('applies presets to the shorter side', () => {
     expect(outputSize({ width: 1080, height: 1920 }, { mode: 'short', side: 720 })).toEqual({ width: 720, height: 1280 });
   });
+  it('keeps the proportions at the size limit', () => {
+    expect(outputSize({ width: 1920, height: 480 }, { mode: 'short', side: 2160 })).toEqual({ width: 7680, height: 1920 });
+    expect(outputSize({ width: 480, height: 1920 }, { mode: 'width', width: 4000 })).toEqual({ width: 1920, height: 7680 });
+  });
 });
 
 describe('time', () => {
@@ -369,9 +373,40 @@ describe('unsaved edits', () => {
   });
 });
 
+describe('what counts as unsaved', () => {
+  it('leaves out switching the format, either way', () => {
+    const editor = new Editor(source);
+    editor.setContainer('webp');
+    expect(editor.hasUnsavedEdits).toBe(false);
+    editor.update({ frameRate: 24 });
+    expect(editor.hasUnsavedEdits).toBe(true);
+    const remembered = new Editor(source, { container: 'webp' });
+    remembered.setContainer('mp4');
+    expect(remembered.hasUnsavedEdits).toBe(false);
+    remembered.setTrim('end', 5);
+    remembered.setContainer('webp');
+    expect(remembered.hasUnsavedEdits).toBe(true);
+  });
+  it('tells apart files with the same properties', () => {
+    const editor = new Editor(source);
+    editor.addFiles([{ ...source }]);
+    editor.markSaved();
+    editor.removePart();
+    editor.addFiles([{ ...source }]);
+    expect(editor.hasUnsavedEdits).toBe(true);
+  });
+  it('includes files that joined after the exported state', () => {
+    const editor = new Editor(source);
+    const { state } = editor;
+    editor.addFiles([{ ...source }]);
+    editor.markSaved(state);
+    expect(editor.hasUnsavedEdits).toBe(true);
+  });
+});
+
 describe('custom ratios', () => {
   it('are read in the usual ways of writing them', () => {
-    expect(['21:9', ' 21 / 9 ', '21x9', '2.35', '.5', '16:9'].map(parseRatio)).toEqual(['21:9', '21:9', '21:9', '2.35:1', '0.5:1', '16:9']);
+    expect(['21:9', ' 21 / 9 ', '21x9', '2.35', '2,35', '.5', '16:9'].map(parseRatio)).toEqual(['21:9', '21:9', '21:9', '2.35:1', '2.35:1', '0.5:1', '16:9']);
     for (const text of ['', 'wide', '0:1', '1:0', '0', '-2:1', '1:2:3', '21:', '100:1', '1:21']) expect(parseRatio(text)).toBeNull();
   });
   it('shape the crop, and turn with the picture', () => {

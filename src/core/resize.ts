@@ -20,10 +20,11 @@ export const MAX_SIDE = 7680;
 export const toEven = (value: number) => clamp(Math.round(value / 2) * 2, 2, MAX_SIDE);
 
 export function outputSize(crop: Size, resize: Resize): Size {
-  const scaled = (scale: number): Size => ({
-    width: toEven(crop.width * scale),
-    height: toEven(crop.height * scale),
-  });
+  const scaled = (wanted: number): Size => {
+    // Limits both sides together, to keep the proportions.
+    const scale = Math.min(wanted, MAX_SIDE / Math.max(crop.width, crop.height));
+    return { width: toEven(crop.width * scale), height: toEven(crop.height * scale) };
+  };
   switch (resize.mode) {
     case 'crop':
       return scaled(1);

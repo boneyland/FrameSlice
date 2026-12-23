@@ -47,6 +47,8 @@ export type Edit = {
   selected: number;
   /** null keeps the source frame rate. */
   frameRate: number | null;
+  /** Whether the frame rate was lowered by choosing WebP, not by the user. */
+  autoRate: boolean;
   container: Container;
   quality: Quality;
   /** Only affects WebP. */
@@ -71,6 +73,7 @@ function untouched(source: SourceInfo, files: readonly SourceInfo[]): Edit {
     parts: fileSpans(files),
     selected: 0,
     frameRate: null,
+    autoRate: false,
     container: 'mp4',
     quality: 'high',
     reduceNoise: false,
@@ -80,9 +83,21 @@ function untouched(source: SourceInfo, files: readonly SourceInfo[]): Edit {
 
 /** Whether two states hold the same edits. Selecting a part, the file format and its options don't count as edits. */
 function sameEdits(a: Edit, b: Edit): boolean {
-  const edits = ({ files, orientation, crop, ratio, resize, parts, frameRate, removeSound }: Edit) =>
-    JSON.stringify([files, orientation, crop, ratio, resize, parts, frameRate, removeSound]);
-  return edits(a) === edits(b);
+  const edits = ({ orientation, crop, ratio, resize, parts, frameRate, removeSound }: Edit) =>
+    JSON.stringify([orientation, crop, ratio, resize, parts, frameRate, removeSound]);
+  // Different files can have the same properties.
+  const sameFiles = a.files.length === b.files.length && a.files.every((file, i) => file === b.files[i]);
+  return sameFiles && edits(a) === edits(b);
+}
+
+/** Leaves out the size and frame rate that came with choosing WebP. */
+function withoutDefaults(edit: Edit): Edit {
+  const { frameRate, autoRate, resize } = edit;
+  return {
+    ...edit,
+    frameRate: autoRate && frameRate === ANIMATION_RATE ? null : frameRate,
+    resize: resize.mode === 'short' && resize.auto ? { mode: 'crop' } : resize,
+  };
 }
 
 /** All edits to the open files, and the rules that keep them consistent with each other. */
@@ -93,8 +108,6 @@ export class Editor extends Store<Edit> {
   #stepStart: Edit | null = null;
   /** The state last exported, or the one started from. */
   #saved: Edit;
-  /** Whether the frame rate was lowered by choosing WebP, not by the user. */
-  #autoRate = false;
 
   /** The first file sets the frame that is turned and cropped. Other files are fitted inside it. */
   constructor(readonly source: SourceInfo, preferences: Partial<Preferences> = {}) {
@@ -106,11 +119,11 @@ export class Editor extends Store<Edit> {
 
   /** Whether closing the video would lose edits that no export contains. */
   get hasUnsavedEdits(): boolean {
-    return !sameEdits(this.#saved, this.state);
+    return !sameEdits(withoutDefaults(this.#saved), withoutDefaults(this.state));
   }
 
-  markSaved() {
-    this.#saved = this.state;
+  markSaved(state: Edit = this.state) {
+    this.#saved = state;
   }
 
   override update(patch: Partial<Edit>) {
@@ -244,23 +257,20 @@ export class Editor extends Store<Edit> {
 
   /** WebP starts out small and at a low frame rate, unless those were already chosen. Leaving it undoes that. */
   setContainer(container: Container) {
-    const { container: before, frameRate, resize } = this.state;
-    if (container === before) return;
+    if (container === this.state.container) return;
     if (container === 'webp') {
       this.update({ container, ...this.#animationDefaults(this.state) });
     } else {
-      const patch: Partial<Edit> = { container };
-      if (this.#autoRate && frameRate === ANIMATION_RATE) patch.frameRate = null;
-      if (resize.mode === 'short' && resize.auto) patch.resize = { mode: 'crop' };
-      this.#autoRate = false;
-      this.update(patch);
+      const { frameRate, resize } = withoutDefaults(this.state);
+      this.update({ container, frameRate, resize, autoRate: false });
     }
   }
 
-  #animationDefaults({ frameRate, resize }: Edit): Pick<Edit, 'frameRate' | 'resize'> {
-    this.#autoRate = frameRate === null && this.frameRate > ANIMATION_RATE;
+  #animationDefaults({ frameRate, autoRate, resize }: Edit): Pick<Edit, 'frameRate' | 'autoRate' | 'resize'> {
+    const lower = frameRate === null && this.frameRate > ANIMATION_RATE;
     return {
-      frameRate: this.#autoRate ? ANIMATION_RATE : frameRate,
+      frameRate: lower ? ANIMATION_RATE : frameRate,
+      autoRate: lower || autoRate,
       resize: resize.mode === 'crop' ? { mode: 'short', side: ANIMATION_SIDE, auto: true } : resize,
     };
   }

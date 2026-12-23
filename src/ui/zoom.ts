@@ -35,6 +35,8 @@ export function mountZoom(editor: Editor, playheadTime: () => number, signal: Ab
   let zoom = 1;
   /** The width last laid out for, and the time that was at its left edge. */
   let laidOut = { width: 0, start: 0 };
+  /** The length of the track that `zoom` was chosen for. */
+  let duration = editor.duration;
 
   const room = () => Math.max(1, scroller.clientWidth - 2 * MARGIN);
   const limit = () => maxZoom(editor.duration, room());
@@ -51,6 +53,7 @@ export function mountZoom(editor: Editor, playheadTime: () => number, signal: Ab
     if (laidOut.width && laidOut.width !== room()) return;
     laidOut = { width: room(), start: timeAt(scroller.scrollLeft) };
     zoomInButton.disabled = zoom >= limit();
+    scroller.toggleAttribute('data-zoomed', zoom > 1);
     zoomOutButton.disabled = fitButton.disabled = zoom <= 1;
     for (const listener of listeners) listener();
   };
@@ -62,6 +65,23 @@ export function mountZoom(editor: Editor, playheadTime: () => number, signal: Ab
     track.style.width = `${zoom * 100}%`;
     scroller.scrollLeft = position(anchor) - offset;
     refresh();
+  };
+
+  /** Lays the track out afresh, with `start` at the left edge. */
+  const layOut = (wanted: number, start: number) => {
+    laidOut.width = 0;
+    zoom = clamp(wanted, 1, limit());
+    track.style.width = `${zoom * 100}%`;
+    scroller.scrollLeft = position(start);
+    refresh();
+  };
+
+  /** Keeps the scale and the stretch on screen when files come and go, unless the whole track is shown. */
+  const keepScale = () => {
+    if (duration === editor.duration) return;
+    const wanted = zoom === 1 ? 1 : (zoom * editor.duration) / duration;
+    duration = editor.duration;
+    layOut(wanted, laidOut.start);
   };
 
   const anchor = () => {
@@ -83,6 +103,8 @@ export function mountZoom(editor: Editor, playheadTime: () => number, signal: Ab
     zoomOut: () => setZoom(zoom / STEP, anchor()),
     fit: () => setZoom(1, 0),
     reveal(time, playing = false) {
+      // The player can get here before the subscription below.
+      keepScale();
       if (zoom === 1 || inSight(time)) return;
       const target = position(time);
       if (playing) scroller.scrollLeft = target - room() * 0.1;
@@ -108,18 +130,10 @@ export function mountZoom(editor: Editor, playheadTime: () => number, signal: Ab
   );
   scroller.addEventListener('scroll', refresh, { signal });
 
-  const resized = new ResizeObserver(() => {
-    const { start } = laidOut;
-    laidOut.width = 0;
-    zoom = clamp(zoom, 1, limit());
-    track.style.width = `${zoom * 100}%`;
-    scroller.scrollLeft = position(start);
-    refresh();
-  });
+  const resized = new ResizeObserver(() => layOut(zoom, laidOut.start));
   resized.observe(scroller);
   signal.addEventListener('abort', () => resized.disconnect());
-  // A shorter track can't be stretched as far.
-  editor.subscribe(({ files }, previous) => files !== previous.files && setZoom(zoom, anchor()));
+  editor.subscribe(keepScale);
   view.fit();
   return view;
 }

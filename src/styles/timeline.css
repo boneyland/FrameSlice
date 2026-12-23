@@ -122,6 +122,32 @@
   scrollbar-width: thin;
 }
 
+/* Swipes on the track itself move parts and the playhead, so touch screens get a strip beneath it to scroll with. */
+#track-swipe {
+  display: none;
+}
+
+@media (any-pointer: coarse) {
+  #track-scroll[data-zoomed] {
+    padding-bottom: 45px;
+  }
+
+  #track-scroll[data-zoomed] + #track-swipe {
+    display: grid;
+    place-items: center;
+    position: relative;
+    height: 32px;
+    margin-top: -35px;
+    margin-bottom: 3px;
+    border-radius: var(--radius);
+    background: var(--control);
+    color: var(--muted);
+    font-size: 13px;
+    /* The scroller beneath takes the swipes. */
+    pointer-events: none;
+  }
+}
+
 #track {
   --start: 0%;
   --end: 100%;

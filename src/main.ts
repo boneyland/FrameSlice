@@ -21,6 +21,8 @@ const message = byId('message');
 
 /** Everything belonging to the open video is torn down by aborting this. */
 let session = new AbortController();
+/** Aborted when another file is chosen while one is still opening. */
+let loading = new AbortController();
 /** Puts more files on the track of the open video. */
 let addToSession = async (_files: File[]) => {};
 /** Whether the open video has edits that would be lost. */
@@ -28,18 +30,31 @@ let hasUnsavedEdits = () => false;
 
 async function open([file, ...rest]: File[]) {
   if (!file) return;
-  if (hasUnsavedEdits() && !confirm('Open another video? Your edits to this one haven’t been exported and will be lost.')) return;
-  hasUnsavedEdits = () => false;
+  loading.abort();
   const opening = new AbortController();
+  loading = opening;
   const { signal } = opening;
-  session.abort();
-  session = opening;
-  message.dataset.tone = 'info';
-  message.textContent = `Opening ${file.name}…`;
-  document.body.dataset.screen = 'start';
+  const say = (text: string, tone: 'info' | 'error' = 'info') => {
+    const status = document.body.dataset.screen === 'editor' ? byId('add-status') : message;
+    status.dataset.tone = tone;
+    status.textContent = text;
+  };
+  say(`Opening ${file.name}…`);
+  setLocked(document.body.dataset.screen === 'editor');
 
   try {
-    const { clip, video } = await load(file, signal);
+    // The video that is open stays until this one turns out to work.
+    const { clip, video } = await load(file, signal).finally(() => loading === opening && setLocked(false));
+    if (hasUnsavedEdits() && !confirm('Open another video? Your edits to this one haven’t been exported and will be lost.')) {
+      opening.abort();
+      say('');
+      return;
+    }
+    session.abort();
+    session = opening;
+    // From here on it's only up to the session.
+    loading = new AbortController();
+    hasUnsavedEdits = () => false;
     document.body.dataset.screen = 'editor';
     message.textContent = '';
 
@@ -59,18 +74,30 @@ async function open([file, ...rest]: File[]) {
     mountCommand(clips, editor, signal);
     mountExport(clips, editor, player, signal);
     addToSession = (files) => add(files, clips, editor, player, signal);
-    await addToSession(rest);
+    await add(rest, clips, editor, player, signal, true);
   } catch (error) {
     if (signal.aborted) return;
     opening.abort();
     console.error(error);
-    document.body.dataset.screen = 'start';
-    message.dataset.tone = 'error';
-    message.textContent = explain(error, file);
+    if (session === opening) document.body.dataset.screen = 'start';
+    say(explain(error, file), 'error');
   }
 }
 
-async function add(files: File[], clips: Map<SourceInfo, Clip>, editor: Editor, player: Player, signal: AbortSignal) {
+/** Keeps the open video from being edited or exported while another is opening. */
+function setLocked(on: boolean) {
+  for (const id of ['workspace', 'settings', 'export-bar', 'open-another', 'add-videos']) byId(id).inert = on;
+}
+
+/** `opening` is for files opened together with the first, which don't count as an edit. */
+async function add(
+  files: File[],
+  clips: Map<SourceInfo, Clip>,
+  editor: Editor,
+  player: Player,
+  signal: AbortSignal,
+  opening = false,
+) {
   const status = byId('add-status');
   const added: SourceInfo[] = [];
   const problems: string[] = [];
@@ -92,7 +119,9 @@ async function add(files: File[], clips: Map<SourceInfo, Clip>, editor: Editor, 
   status.dataset.tone = problems.length ? 'error' : 'info';
   status.textContent = problems.join(' ');
   if (added.length === 0) return;
+  const unedited = opening && !editor.hasUnsavedEdits;
   editor.addFiles(added);
+  if (unedited) editor.markSaved();
   player.pause();
   player.seek(editor.trim.start);
 }

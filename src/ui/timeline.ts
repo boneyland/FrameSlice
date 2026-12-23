@@ -107,7 +107,8 @@ export function mountTimeline(clips: ReadonlyMap<SourceInfo, Clip>, editor: Edit
   for (const { edge, handle, field } of edges) {
     const drag = (down: PointerEvent) => {
       const grabbedAt = timeAt(down) - editor.trim[edge];
-      handle.focus();
+      // Scrolling the handle into view would move the track under the pointer.
+      handle.focus({ preventScroll: true });
       editor.beginStep();
       return (move: PointerEvent) => setEdge(edge, timeAt(move) - grabbedAt);
     };
@@ -170,7 +171,11 @@ export function mountTimeline(clips: ReadonlyMap<SourceInfo, Clip>, editor: Edit
     },
     () => {
       film.removeAttribute('data-grabbing');
-      following = true;
+      if (!following) {
+        // The last seek may not have been reported yet, and mustn't move the view once it is.
+        shownTime = player.time;
+        following = true;
+      }
       editor.endStep();
     },
   );
@@ -197,13 +202,15 @@ export function mountTimeline(clips: ReadonlyMap<SourceInfo, Clip>, editor: Edit
       const target = event.target as HTMLElement;
       if (target.closest('input, select, [inert]') || event.ctrlKey || event.metaKey || event.altKey) return;
       if (byId('workspace').inert) return;
+      // Caps Lock makes them capitals.
+      const letter = event.key.toLowerCase();
       if (event.key === ' ' && !target.closest('button')) player.toggle();
       else if (event.key === 'ArrowLeft') player.step(event.shiftKey ? -10 : -1);
       else if (event.key === 'ArrowRight') player.step(event.shiftKey ? 10 : 1);
-      else if (event.key === 'i') setEdge('start', player.time);
-      else if (event.key === 'o') setEdge('end', player.time);
-      else if (event.key === 's') editor.split(player.time);
-      else if (event.key === 'a') editor.add(player.time);
+      else if (letter === 'i') setEdge('start', player.time);
+      else if (letter === 'o') setEdge('end', player.time);
+      else if (letter === 's') editor.split(player.time);
+      else if (letter === 'a') editor.add(player.time);
       else if (event.key === '+' || event.key === '=') view.zoomIn();
       else if (event.key === '-') view.zoomOut();
       else if (event.key === '0') view.fit();

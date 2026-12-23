@@ -16,12 +16,12 @@ export function mountFilePicker(onOpen: (files: File[]) => void, onAdd: (files: 
   input.addEventListener('change', () => {
     const files = [...(input.files ?? [])];
     input.value = '';
-    if (files.length) chosen(files);
+    if (files.length && !blocked()) chosen(files);
   });
 
+  const blocked = () => byId('add-videos').inert;
   let depth = 0;
   const mark = () => document.body.classList.toggle('dropping', depth > 0);
-  const blocked = () => byId('add-videos').inert;
   addEventListener('dragenter', () => (depth++, mark()));
   addEventListener('dragleave', () => (depth--, mark()));
   addEventListener('dragover', (event) => event.preventDefault());

@@ -1,6 +1,6 @@
 import type { Container, Quality } from '../core/ffmpeg-command';
-import type { OrientationChange, Rect } from '../core/geometry';
-import { isCustomRatio, parseRatio, RATIOS, type RatioKey } from '../core/ratios';
+import { holdsRatio, ratioSize, type OrientationChange, type Rect } from '../core/geometry';
+import { isCustomRatio, MAX_RATIO, parseRatio, ratioValue, RATIOS, type RatioKey } from '../core/ratios';
 import { toEven, type Resize } from '../core/resize';
 import { MAX_FRAME_RATE, type Editor } from '../state/editor';
 import { byId, onNumber, showValue } from './dom';
@@ -33,14 +33,23 @@ function mountCropFields(editor: Editor, signal: AbortSignal) {
   ratios.replaceChildren(...buttons.map(({ button }) => button));
 
   const custom = byId<HTMLInputElement>('ratio-custom');
+  const customNote = byId('ratio-note');
+  const refuse = (reason: string) => {
+    customNote.textContent = reason;
+    customNote.hidden = false;
+  };
   const customText = () => (isCustomRatio(editor.state.ratio) ? editor.state.ratio : '');
   custom.addEventListener(
     'change',
     () => {
-      const ratio = parseRatio(custom.value);
-      if (ratio) editor.setRatio(ratio);
+      const text = custom.value.trim();
+      const ratio = parseRatio(text);
+      customNote.hidden = true;
+      if (ratio && holdsRatio(editor.picture, ratioValue(ratio, editor.picture)!)) editor.setRatio(ratio);
+      else if (ratio) refuse(`This picture is too small for a ${ratio} crop.`);
+      else if (text) refuse(`Can’t use “${text}”. Type a shape such as 21:9 or 2.35, up to ${MAX_RATIO}:1.`);
       // Clearing the field lets go of the ratio.
-      else if (!custom.value.trim() && customText()) editor.setRatio('free');
+      else if (customText()) editor.setRatio('free');
       custom.value = customText();
     },
     { signal },
@@ -59,10 +68,7 @@ function mountCropFields(editor: Editor, signal: AbortSignal) {
         const crop: Rect = { ...editor.state.crop, [side]: value };
         const ratio = editor.lockedRatio;
         if (ratio && (side === 'width' || side === 'height')) {
-          const { picture } = editor;
-          const wanted = side === 'width' ? value : value * ratio;
-          crop.width = Math.min(wanted, picture.width, picture.height * ratio);
-          crop.height = crop.width / ratio;
+          Object.assign(crop, ratioSize(side === 'width' ? value : value * ratio, editor.picture, ratio));
         }
         editor.setCrop(crop);
       },
@@ -71,6 +77,7 @@ function mountCropFields(editor: Editor, signal: AbortSignal) {
   }
 
   editor.subscribe(({ crop, ratio }) => {
+    customNote.hidden = true;
     for (const { key, button } of buttons) button.setAttribute('aria-pressed', String(key === ratio));
     showValue(custom, customText());
     custom.toggleAttribute('data-active', isCustomRatio(ratio));

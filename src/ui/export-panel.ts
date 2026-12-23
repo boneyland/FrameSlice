@@ -51,8 +51,8 @@ export function mountExport(clips: ReadonlyMap<SourceInfo, Clip>, editor: Editor
     const job = new AbortController();
     setBusy(true);
     try {
-      const { recipe } = editor;
-      const used = editor.state.files.map((file) => clips.get(file)!);
+      const { state, recipe } = editor;
+      const used = state.files.map((file) => clips.get(file)!);
       // First, because browsers only open a save dialog directly after a click.
       destination = await chooseDestination(used[0]!.file.name, recipe.container);
       if (!destination) return;
@@ -75,8 +75,8 @@ export function mountExport(clips: ReadonlyMap<SourceInfo, Clip>, editor: Editor
       });
       job.signal.throwIfAborted();
       const bytes = await destination.finish();
-      // Nothing can be edited during an export, so this is what was exported.
-      editor.markSaved();
+      // Not the current state, as files that were still being added may have joined the track since.
+      editor.markSaved(state);
       say([`Saved ${destination.name} (${formatBytes(bytes)}).`, ...warnings].join(' '));
     } catch (error) {
       await destination?.discard();
@@ -153,9 +153,9 @@ function describe(engine: Engine, { container }: Recipe, long: boolean): string 
     const threads = engine.threads > 1 ? `${engine.threads} threads` : 'one thread';
     if (container === 'webp') {
       const warning = long ? ' It suits short clips: one this long will be slow to make, and a large file.' : '';
-      return `A looping animation without sound, for use like a GIF. Made with FFmpeg, which downloads about 35 MB first.${warning}`;
+      return `A looping animation without sound, for use like a GIF. Made with FFmpeg, which downloads about 35 MB the first time.${warning}`;
     }
-    return `This browser can’t do this conversion itself, so FFmpeg will run on your processor, using ${threads}. It’s slower, and downloads about 35 MB first.`;
+    return `This browser can’t do this conversion itself, so FFmpeg will run on your processor, using ${threads}. It’s slower, and downloads about 35 MB the first time.`;
   }
   if (container === 'mp4' && engine.codec !== 'avc') {
     return `This browser can’t make H.264, so the MP4 will use ${codecNames[engine.codec] ?? engine.codec}. Some older players won’t open it.`;

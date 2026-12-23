@@ -19,7 +19,8 @@ function offline(): Plugin {
       const built = Object.keys(bundle).filter((file) => file !== 'index.html');
       const engines = built.filter((file) => file.endsWith('.wasm'));
       // Files for the host, such as _headers, aren't served.
-      const fixed = readdirSync('public').filter((file) => !file.startsWith('_'));
+      const all = readdirSync('public');
+      const fixed = all.filter((file) => !file.startsWith('_'));
       const app = ['./', ...fixed, ...built.filter((file) => !engines.includes(file))];
 
       const source = readFileSync('src/service-worker.js', 'utf8');
@@ -28,7 +29,11 @@ function offline(): Plugin {
       const page = bundle['index.html'];
       if (page?.type !== 'asset') this.error('The page is missing from the build, so offline use would break.');
       hash.update(page.source);
-      for (const file of fixed) hash.update(readFileSync(`public/${file}`));
+      for (const file of all) hash.update(readFileSync(`public/${file}`));
+      // Saved files keep the headers they came with, so new headers need a new version too. The app's version number is
+      // for hosts whose headers are set somewhere else.
+      hash.update(readFileSync('render.yaml'));
+      hash.update(JSON.parse(readFileSync('package.json', 'utf8')).version);
 
       this.emitFile({
         type: 'asset',

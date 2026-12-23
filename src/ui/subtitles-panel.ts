@@ -21,7 +21,7 @@ export function mountSubtitles(clips: ReadonlyMap<SourceInfo, Clip>, editor: Edi
     status.textContent = text;
     status.dataset.tone = tone;
   };
-  const intro = 'Saves the video’s own subtitles as an .srt file that matches your cut. Downloads about 35 MB first.';
+  const intro = 'Saves the video’s own subtitles as an .srt file that matches your cut. Downloads about 35 MB the first time.';
   find.textContent = 'Find subtitles';
 
   /** Offers the tracks once every file has been read. */

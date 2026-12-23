@@ -35,6 +35,8 @@ Cross-Origin-Embedder-Policy: require-corp
 
 The dev and preview servers already do. `public/_headers` covers hosts that read that file, such as Netlify and Cloudflare. Without the headers, FFmpeg uses one thread.
 
+Browsers that have saved the app for offline use also keep the headers its files came with. After changing headers in a host's own settings, raise `version` in `package.json` and deploy a new build, so that they fetch the files again. Changes to `public/_headers` and `render.yaml` only need the new build.
+
 The two FFmpeg engines are about 33 MB each, and a browser downloads one only if it needs it. Check your host's limit on file size: Cloudflare Pages, for one, caps files at 25 MB.
 
 ## Offline use
@@ -75,11 +77,11 @@ The menu beside the clock plays the preview at 0.25× to 4×. It isn't an edit: 
 
 ## Unsaved edits
 
-Closing or reloading the page, or opening another video, asks first if there are edits that haven't been exported. Edits aren't stored, so they can't be brought back after that. Some browsers, mostly on phones, close pages without asking.
+Closing or reloading the page, or opening another video, asks first if there are edits that haven't been exported. The file format, and joining files by opening them together, don't count as edits. Edits aren't stored, so they can't be brought back after that. Some browsers, mostly on phones, close pages without asking.
 
 ## Custom crop ratios
 
-Type any shape up to 20:1 into **Custom ratio**, such as `21:9`, `4/5` or `2.35`. The crop box then keeps it, like the ratios on the buttons. Clearing the field makes the box free again.
+Type any shape up to 20:1 into **Custom ratio**, such as `21:9`, `4/5` or `2.35`. The crop box then keeps it, like the ratios on the buttons. Neither side goes below 16 px, so very small pictures can't hold the longest shapes. Clearing the field makes the box free again.
 
 ## Saving a frame
 
@@ -104,7 +106,7 @@ Type any shape up to 20:1 into **Custom ratio**, such as `21:9`, `4/5` or `2.35`
 
 ## Zooming the track
 
-Use the buttons above the track, the `+` and `-` keys, or Ctrl (Mac: Cmd) and the mouse wheel, to stretch the track for finer trims. The buttons and keys zoom in on the playhead, and the wheel on the pointer. Scroll sideways to look around. The view follows the playhead as it moves.
+Use the buttons above the track, the `+` and `-` keys, or Ctrl (Mac: Cmd) and the mouse wheel, to stretch the track for finer trims. The buttons and keys zoom in on the playhead, and the wheel on the pointer. Scroll sideways to look around. On touch screens, swipe the strip below the track, as swipes on the track itself move parts and the playhead. The view follows the playhead as it moves.
 
 ## Moving a part
 

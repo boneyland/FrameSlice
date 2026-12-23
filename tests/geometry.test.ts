@@ -5,8 +5,10 @@ import {
   dragHandle,
   fitInside,
   fitRatio,
+  holdsRatio,
   moveCrop,
   orientedSize,
+  ratioSize,
   type Handle,
   type Orientation,
   type OrientationChange,
@@ -75,6 +77,14 @@ describe('crop box', () => {
 
   it('fits a ratio as large as possible', () => {
     expect(fitRatio(start, bounds, 1)).toEqual({ x: 180, y: 0, width: 1080, height: 1080 });
+  });
+
+  it('keeps extreme ratios by limiting both sides together', () => {
+    expect(ratioSize(200, bounds, 20)).toEqual({ width: 320, height: 16 });
+    expect(ratioSize(2, bounds, 1 / 20)).toEqual({ width: 16, height: 320 });
+    expect(ratioSize(9999, bounds, 20)).toEqual({ width: 1920, height: 96 });
+    expect(holdsRatio({ width: 320, height: 240 }, 20)).toBe(true);
+    expect(holdsRatio({ width: 240, height: 320 }, 20)).toBe(false);
   });
 });
 

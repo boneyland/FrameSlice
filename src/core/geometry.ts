@@ -69,10 +69,22 @@ export function normaliseCrop(crop: Rect, bounds: Size): Rect {
   };
 }
 
+/** The narrowest a box of the given ratio can be with neither side below the minimum. */
+const smallestWidth = (ratio: number) => Math.max(MIN_CROP, MIN_CROP * ratio);
+
+/** Size of a box of the given ratio, as close to the wanted width as the picture and the minimum allow. */
+export function ratioSize(wanted: number, bounds: Size, ratio: number): Size {
+  const width = Math.min(Math.max(wanted, smallestWidth(ratio)), bounds.width, bounds.height * ratio);
+  return { width, height: width / ratio };
+}
+
+/** Whether the picture has room for a box of the given ratio. */
+export const holdsRatio = (bounds: Size, ratio: number) =>
+  smallestWidth(ratio) <= Math.min(bounds.width, bounds.height * ratio);
+
 /** Largest box of the given ratio that fits the picture, centred on the current box where possible. */
 export function fitRatio(crop: Rect, bounds: Size, ratio: number): Rect {
-  const width = Math.min(bounds.width, bounds.height * ratio);
-  const height = width / ratio;
+  const { width, height } = ratioSize(Infinity, bounds, ratio);
   const centreX = crop.x + crop.width / 2;
   const centreY = crop.y + crop.height / 2;
   return normaliseCrop({ x: centreX - width / 2, y: centreY - height / 2, width, height }, bounds);
@@ -113,9 +125,8 @@ export function dragHandle(
     if (!vertical) maxHeight = 2 * Math.min(centreY, bounds.height - centreY);
 
     const wanted = horizontal && vertical ? Math.max(width, height * ratio) : horizontal ? width : height * ratio;
-    const smallest = Math.max(MIN_CROP, MIN_CROP * ratio);
     const largest = Math.min(maxWidth, maxHeight * ratio);
-    width = Math.min(Math.max(wanted, smallest), largest);
+    width = Math.min(Math.max(wanted, smallestWidth(ratio)), largest);
     height = width / ratio;
   }
 
