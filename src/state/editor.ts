@@ -27,7 +27,7 @@ import {
   type Cut,
   type Parts,
 } from '../core/parts';
-import { moveTrimEdge, type Trim } from '../core/time';
+import { moveTrimEdge, shiftTrim, type Trim } from '../core/time';
 import { Store } from './store';
 
 export type SourceInfo = Size & { squarePixels: boolean; hasAudio: boolean; duration: number; frameRate: number };
@@ -172,7 +172,12 @@ export class Editor extends Store<Edit> {
 
   /** How far the selected part can stretch. */
   get trimLimits(): Trim {
-    return partLimits(this.state.parts, this.state.selected, this.spans[fileOf(this.spans, this.trim)]!);
+    return this.#limitsOf(this.state.selected);
+  }
+
+  #limitsOf(index: number): Trim {
+    const { parts } = this.state;
+    return partLimits(parts, index, this.spans[fileOf(this.spans, parts[index]!)]!);
   }
 
   /** The parts to export, or null for the whole of a single file. */
@@ -213,6 +218,20 @@ export class Editor extends Store<Edit> {
   setTrim(edge: keyof Trim, time: number) {
     const { parts, selected } = this.state;
     this.update({ parts: replaceParts(parts, selected, 1, moveTrimEdge(this.trim, edge, time, this.trimLimits)) });
+  }
+
+  /** Whether there is removed footage beside the part for it to shift into. */
+  canShift(index: number): boolean {
+    const part = this.state.parts[index];
+    if (!part) return false;
+    const limits = this.#limitsOf(index);
+    return part.start - limits.start > 0.001 || limits.end - part.end > 0.001;
+  }
+
+  /** Shifts the selected part along the track to begin at `start`, keeping its length. */
+  shiftPart(start: number) {
+    const { parts, selected } = this.state;
+    this.update({ parts: replaceParts(parts, selected, 1, shiftTrim(this.trim, start, this.trimLimits)) });
   }
 
   selectPart(index: number) {

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { playFrom, resultTime } from '../src/core/parts';
 import { outputSize } from '../src/core/resize';
-import { formatTime, moveTrimEdge, parseTime } from '../src/core/time';
+import { formatTime, moveTrimEdge, parseTime, shiftTrim } from '../src/core/time';
 import { Editor } from '../src/state/editor';
 
 const source = { width: 1920, height: 1080, squarePixels: true, hasAudio: true, duration: 10, frameRate: 30 };
@@ -28,6 +28,37 @@ describe('time', () => {
   it('never lets the trim edges cross', () => {
     expect(moveTrimEdge({ start: 2, end: 5 }, 'start', 9, { start: 0, end: 10 }).start).toBeCloseTo(4.9);
     expect(moveTrimEdge({ start: 2, end: 5 }, 'end', 0, { start: 0, end: 10 }).end).toBeCloseTo(2.1);
+  });
+});
+
+describe('shifting a part', () => {
+  it('keeps the length and stops at the limits', () => {
+    const limits = { start: 1, end: 8 };
+    expect(shiftTrim({ start: 2, end: 5 }, 4, limits)).toEqual({ start: 4, end: 7 });
+    expect(shiftTrim({ start: 2, end: 5 }, -3, limits)).toEqual({ start: 1, end: 4 });
+    expect(shiftTrim({ start: 2, end: 5 }, 99, limits)).toEqual({ start: 5, end: 8 });
+  });
+  it('never ends past the limit through rounding', () => {
+    for (let i = 1; i < 200; i++) {
+      const limits = { start: 0, end: i / 7 + 1 };
+      expect(shiftTrim({ start: 0.1, end: 0.1 + i / 11 }, 99, limits).end).toBeLessThanOrEqual(limits.end);
+    }
+  });
+  it('stays between its neighbours, as one step for undo', () => {
+    const editor = new Editor(source);
+    editor.split(3);
+    editor.split(6);
+    editor.selectPart(1);
+    expect(editor.canShift(1)).toBe(false);
+    editor.setTrim('end', 5);
+    expect([0, 1, 2, -1].map((i) => editor.canShift(i))).toEqual([false, true, true, false]);
+    editor.beginStep();
+    for (const start of [3.5, 9, 3.7]) editor.shiftPart(start);
+    editor.shiftPart(9);
+    editor.endStep();
+    expect(editor.trim).toEqual({ start: 4, end: 6 });
+    editor.undo();
+    expect(editor.trim).toEqual({ start: 3, end: 5 });
   });
 });
 

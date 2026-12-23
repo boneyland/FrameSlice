@@ -8,6 +8,8 @@ import type { Player } from './player';
 import { mountSequence, STILLS } from './sequence';
 
 const STILL_HEIGHT = 96;
+/** How far, in pixels, the pointer moves before a press on a part becomes a drag. */
+const DRAG_THRESHOLD = 4;
 
 export function mountTimeline(clips: ReadonlyMap<SourceInfo, Clip>, editor: Editor, player: Player, signal: AbortSignal) {
   const track = byId('track');
@@ -122,12 +124,44 @@ export function mountTimeline(clips: ReadonlyMap<SourceInfo, Clip>, editor: Edit
     byId(`mark-${edge}`).addEventListener('click', () => setEdge(edge, player.time), { signal });
   }
 
-  onDrag(byId('film'), signal, (down) => {
-    const time = timeAt(down);
-    editor.selectPart(editor.state.parts.findIndex(({ start, end }) => time >= start && time < end));
+  const film = byId('film');
+  const partAt = (time: number) => editor.state.parts.findIndex(({ start, end }) => time >= start && time < end);
+  const showGrab = (event: PointerEvent) => film.toggleAttribute('data-grab', editor.canShift(partAt(timeAt(event))));
+
+  // Drags a part along the track when it has room to move, and the playhead otherwise.
+  onDrag(
+    film,
+    signal,
+    (down) => {
+      const time = timeAt(down);
+      const index = partAt(time);
+      editor.selectPart(index);
+      player.pause();
+      player.seek(time);
+      if (!editor.canShift(index)) return (move) => player.seek(timeAt(move));
+
+      const grabbedAt = time - editor.trim.start;
+      let dragging = false;
+      return (move) => {
+        if (!dragging && Math.abs(move.clientX - down.clientX) < DRAG_THRESHOLD) return;
+        if (!dragging) editor.beginStep();
+        dragging = true;
+        film.toggleAttribute('data-grabbing', true);
+        editor.shiftPart(timeAt(move) - grabbedAt);
+        player.seek(editor.trim.start, fileOf(editor.spans, editor.trim));
+      };
+    },
+    () => {
+      film.removeAttribute('data-grabbing');
+      editor.endStep();
+    },
+  );
+  film.addEventListener('pointermove', showGrab, { signal });
+
+  onDrag(playhead, signal, (down) => {
+    const grabbedAt = timeAt(down) - player.time;
     player.pause();
-    player.seek(time);
-    return (move) => player.seek(timeAt(move));
+    return (move) => player.seek(timeAt(move) - grabbedAt);
   });
 
   splitButton.addEventListener('click', () => editor.split(player.time), { signal });

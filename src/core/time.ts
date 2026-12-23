@@ -28,3 +28,11 @@ export function moveTrimEdge(trim: Trim, edge: keyof Trim, time: number, limits:
     ? { ...trim, start: clamp(time, limits.start, trim.end - gap) }
     : { ...trim, end: clamp(time, trim.start + gap, limits.end) };
 }
+
+/** Shifts the whole trim to begin at `start`, or as near as the limits allow, keeping its length. */
+export function shiftTrim(trim: Trim, start: number, limits: Trim): Trim {
+  const length = trim.end - trim.start;
+  const from = clamp(start, limits.start, Math.max(limits.start, limits.end - length));
+  // Rounding mustn't push the end past the limit, or the part would overlap the next.
+  return from === trim.start ? trim : { start: from, end: Math.min(from + length, limits.end) };
+}

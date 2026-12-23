@@ -62,6 +62,10 @@ The FFmpeg command shown in the app comes from the same code as the fallback (`s
 | Ctrl+Shift+Z or Ctrl+Y (Mac: Cmd+Shift+Z) | Redo |
 | Arrows, with the crop box focused | Move the crop by 1 px (Shift: 10 px) |
 
+## Moving a part
+
+Drag a part on the track to keep a different stretch of the same length. It moves within the removed footage around it, and stops at the parts beside it and the ends of its file. Click to place the playhead, or drag the playhead by its knob.
+
 ## Joining and reordering
 
 Choose or drop several files to join them, or use **Add videos** once one is open. Dropping files on an open video adds them too. All the files lie end to end on the track. With more than one part, a **Play order** row appears below it: drag the parts there into the order you want.

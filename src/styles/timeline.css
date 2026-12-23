@@ -9,7 +9,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 8px 14px;
-  margin-bottom: 14px;
+  margin-bottom: 20px;
 }
 
 #play {
@@ -131,6 +131,14 @@
   cursor: pointer;
 }
 
+#film[data-grab] {
+  cursor: grab;
+}
+
+#film[data-grabbing] {
+  cursor: grabbing;
+}
+
 .strip {
   position: relative;
   display: flex;
@@ -217,6 +225,22 @@
   bottom: -5px;
   background: #fff;
   box-shadow: 0 0 0 1px rgb(0 0 0 / 0.5);
+}
+
+/* A knob to drag the playhead by, above the track so that parts can be grabbed anywhere. */
+#playhead::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: 100%;
+  width: 12px;
+  height: 12px;
+  translate: -50%;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 0.5);
+  pointer-events: auto;
+  cursor: ew-resize;
 }
 
 /* Handles sit outside the kept part, so they never cover what stays in. */
