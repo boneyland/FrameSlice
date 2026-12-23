@@ -1,0 +1,153 @@
+import type { Container } from '../core/ffmpeg-command';
+import type { OrientationChange, Rect } from '../core/geometry';
+import { RATIOS, type RatioKey } from '../core/ratios';
+import type { Resize } from '../core/resize';
+import { MAX_FRAME_RATE, type Editor } from '../state/editor';
+import { byId, onNumber, showValue } from './dom';
+
+const FRAME_RATES = [60, 50, 30, 25, 24, 15, 12];
+
+const ratioLabels: Partial<Record<RatioKey, string>> = { free: 'Free', original: 'Original' };
+
+export function mountInspector(editor: Editor, signal: AbortSignal) {
+  mountCropFields(editor, signal);
+  for (const button of document.querySelectorAll<HTMLButtonElement>('[data-orient]')) {
+    button.addEventListener('click', () => editor.reorient(button.dataset.orient as OrientationChange), { signal });
+  }
+  mountSize(editor, signal);
+  mountFrameRate(editor, signal);
+  mountFormat(editor, signal);
+  byId('reset').addEventListener('click', () => editor.reset(), { signal });
+}
+
+function mountCropFields(editor: Editor, signal: AbortSignal) {
+  const ratios = byId('ratios');
+  const buttons = RATIOS.map((key) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = ratioLabels[key] ?? key;
+    button.addEventListener('click', () => editor.setRatio(key), { signal });
+    return { key, button };
+  });
+  ratios.replaceChildren(...buttons.map(({ button }) => button));
+
+  const fields = (['x', 'y', 'width', 'height'] as const).map((side) => ({
+    side,
+    input: byId<HTMLInputElement>(`crop-${side}`),
+  }));
+
+  for (const { side, input } of fields) {
+    onNumber(
+      input,
+      signal,
+      (value) => {
+        const crop: Rect = { ...editor.state.crop, [side]: value };
+        const ratio = editor.lockedRatio;
+        if (ratio && (side === 'width' || side === 'height')) {
+          const { picture } = editor;
+          const wanted = side === 'width' ? value : value * ratio;
+          crop.width = Math.min(wanted, picture.width, picture.height * ratio);
+          crop.height = crop.width / ratio;
+        }
+        editor.setCrop(crop);
+      },
+      () => (input.value = String(editor.state.crop[side])),
+    );
+  }
+
+  editor.subscribe(({ crop, ratio }) => {
+    for (const { key, button } of buttons) button.setAttribute('aria-pressed', String(key === ratio));
+    for (const { side, input } of fields) showValue(input, crop[side]);
+  });
+}
+
+function mountSize(editor: Editor, signal: AbortSignal) {
+  const preset = byId<HTMLSelectElement>('size-preset');
+  const width = byId<HTMLInputElement>('size-width');
+  const height = byId<HTMLInputElement>('size-height');
+  const lock = byId<HTMLInputElement>('size-lock');
+  const custom = preset.querySelector<HTMLOptionElement>('option[value="custom"]')!;
+  const setResize = (resize: Resize) => editor.update({ resize });
+
+  preset.addEventListener(
+    'change',
+    () => setResize(preset.value === 'crop' ? { mode: 'crop' } : { mode: 'short', side: Number(preset.value) }),
+    { signal },
+  );
+  onNumber(
+    width,
+    signal,
+    (value) => setResize(lock.checked ? { mode: 'width', width: value } : { mode: 'exact', width: value, height: editor.output.height }),
+    () => (width.value = String(editor.output.width)),
+  );
+  onNumber(
+    height,
+    signal,
+    (value) => setResize(lock.checked ? { mode: 'height', height: value } : { mode: 'exact', width: editor.output.width, height: value }),
+    () => (height.value = String(editor.output.height)),
+  );
+  lock.addEventListener(
+    'change',
+    () => {
+      const { output } = editor;
+      setResize(lock.checked ? { mode: 'width', width: output.width } : { mode: 'exact', ...output });
+    },
+    { signal },
+  );
+
+  editor.subscribe(({ resize }) => {
+    const { output } = editor;
+    showValue(width, output.width);
+    showValue(height, output.height);
+    lock.checked = resize.mode !== 'exact';
+    const isPreset = resize.mode === 'crop' || resize.mode === 'short';
+    custom.hidden = isPreset;
+    preset.value = resize.mode === 'crop' ? 'crop' : resize.mode === 'short' ? String(resize.side) : 'custom';
+  });
+}
+
+function mountFrameRate(editor: Editor, signal: AbortSignal) {
+  const select = byId<HTMLSelectElement>('rate-preset');
+  const customField = byId('rate-custom-field');
+  const input = byId<HTMLInputElement>('rate-custom');
+  const note = byId('rate-note');
+  const source = editor.source.frameRate;
+  let custom = false;
+
+  select.replaceChildren(
+    new Option(`Keep original (${Number(source.toFixed(2))} fps)`, 'source'),
+    ...FRAME_RATES.map((rate) => new Option(`${rate} fps`, String(rate))),
+    new Option('Custom', 'custom'),
+  );
+
+  select.addEventListener(
+    'change',
+    () => {
+      custom = select.value === 'custom';
+      const rate = custom ? Math.min(Math.round(source) || 30, MAX_FRAME_RATE) : Number(select.value);
+      editor.update({ frameRate: select.value === 'source' ? null : rate });
+      if (custom) input.select();
+    },
+    { signal },
+  );
+  onNumber(
+    input,
+    signal,
+    (value) => editor.update({ frameRate: Math.min(value, MAX_FRAME_RATE) }),
+    () => (input.value = String(editor.state.frameRate ?? '')),
+  );
+
+  editor.subscribe(({ frameRate }) => {
+    if (frameRate === null) custom = false;
+    select.value = custom ? 'custom' : frameRate === null ? 'source' : String(frameRate);
+    customField.hidden = !custom;
+    showValue(input, frameRate ?? '');
+    note.hidden = frameRate === null || frameRate <= source + 0.5;
+  });
+}
+
+function mountFormat(editor: Editor, signal: AbortSignal) {
+  const select = byId<HTMLSelectElement>('container');
+  select.addEventListener('change', () => editor.update({ container: select.value as Container }), { signal });
+  editor.subscribe(({ container }) => (select.value = container));
+}

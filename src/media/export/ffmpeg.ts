@@ -1,0 +1,103 @@
+import { FFmpeg } from '@ffmpeg/ffmpeg';
+import singleCore from '@ffmpeg/core?url';
+import singleWasm from '@ffmpeg/core/wasm?url';
+import threadedCore from '@ffmpeg/core-mt?url';
+import threadedWasm from '@ffmpeg/core-mt/wasm?url';
+import { ffmpegArgs } from '../../core/ffmpeg-command';
+import { threadCount } from './threads';
+import { ExportError, type RunExport } from './types';
+
+const CHUNK = 4 * 1024 * 1024;
+
+/** Exports on the CPU with FFmpeg compiled to WebAssembly, for browsers without usable codecs of their own. */
+export const exportWithFfmpeg: RunExport = async ({ clip, recipe, destination, signal, onProgress }) => {
+  const ffmpeg = await load(signal);
+  const stop = () => ffmpeg.terminate();
+  signal.addEventListener('abort', stop, { once: true });
+
+  const log: string[] = [];
+  ffmpeg.on('log', ({ message }) => {
+    log.push(message);
+    if (log.length > 40) log.shift();
+  });
+  const { trim } = recipe;
+  const length = trim ? trim.end - trim.start : clip.info.duration;
+  // "time" is how much output has been written, in microseconds.
+  ffmpeg.on('progress', ({ time }) => onProgress(Math.min(Math.max(time / 1e6 / length, 0), 1) || 0));
+
+  try {
+    signal.throwIfAborted();
+    // Mounting reads the file from disk as needed, rather than copying it all into memory.
+    await ffmpeg.createDir('/in');
+    await ffmpeg.mount('WORKERFS' as never, { blobs: [{ name: 'video', data: clip.file }] }, '/in');
+    const output = `/out.${recipe.container}`;
+    const code = await ffmpeg.exec(ffmpegArgs(recipe, '/in/video', output, 'fast'));
+    if (code !== 0) throw new ExportError(explain(log));
+
+    const file = await ffmpeg.open(output, 'r');
+    for (let position = 0; ; ) {
+      const bytes = await ffmpeg.read(file, CHUNK, position);
+      if (bytes.length === 0) break;
+      await destination.write(bytes);
+      position += bytes.length;
+    }
+    return [];
+  } catch (error) {
+    if (signal.aborted || error instanceof ExportError) throw error;
+    console.error(log.join('\n'));
+    throw new ExportError(explain([...log, String(error)]));
+  } finally {
+    signal.removeEventListener('abort', stop);
+    // Also gives back all the memory it used.
+    ffmpeg.terminate();
+  }
+};
+
+async function load(signal: AbortSignal): Promise<FFmpeg> {
+  const threads = threadCount();
+  if (threads > 1) {
+    try {
+      return await start({ coreURL: threadedCore, wasmURL: threadedWasm, threads }, signal);
+    } catch (error) {
+      signal.throwIfAborted();
+      console.warn('Multi-threaded FFmpeg did not start; using one thread instead', error);
+    }
+  }
+  try {
+    return await start({ coreURL: singleCore, wasmURL: singleWasm }, signal);
+  } catch (error) {
+    signal.throwIfAborted();
+    console.error(error);
+    throw new ExportError('Couldn’t load FFmpeg. Check your connection and try again.');
+  }
+}
+
+async function start(config: { coreURL: string; wasmURL: string; threads?: number }, signal: AbortSignal) {
+  signal.throwIfAborted();
+  const ffmpeg = new FFmpeg();
+  const stop = () => ffmpeg.terminate();
+  signal.addEventListener('abort', stop, { once: true });
+  try {
+    await ffmpeg.load({
+      ...config,
+      // The worker needs absolute addresses, as it lives in a different folder.
+      coreURL: new URL(config.coreURL, document.baseURI).href,
+      wasmURL: new URL(config.wasmURL, document.baseURI).href,
+    });
+    return ffmpeg;
+  } catch (error) {
+    ffmpeg.terminate();
+    throw error;
+  } finally {
+    signal.removeEventListener('abort', stop);
+  }
+}
+
+function explain(log: string[]): string {
+  const text = log.join('\n');
+  if (/out of memory|cannot allocate|memory access|allocation failed|OOM/i.test(text)) {
+    return 'The browser ran out of memory. Try a shorter clip or smaller size, or run the FFmpeg command instead.';
+  }
+  const reason = log.filter((line) => /error|invalid|failed|unknown/i.test(line)).pop();
+  return `FFmpeg couldn’t convert this video${reason ? ` (${reason.trim()})` : ''}.`;
+}

@@ -1,0 +1,78 @@
+import {
+  Conversion,
+  getFirstEncodableVideoCodec,
+  Mp4OutputFormat,
+  Output,
+  QUALITY_HIGH,
+  WebMOutputFormat,
+  type DiscardedTrack,
+  type VideoCodec,
+} from 'mediabunny';
+import type { Container } from '../../core/ffmpeg-command';
+import type { Size } from '../../core/geometry';
+import { ExportError, type RunExport } from './types';
+
+const formats = {
+  // Streaming to disk can't move the index to the front afterwards, so it stays at the end there.
+  mp4: (streaming: boolean) => new Mp4OutputFormat({ fastStart: streaming ? false : 'in-memory' }),
+  webm: () => new WebMOutputFormat(),
+};
+
+/** The codec this browser would use, or null when it can't produce this container at this size. */
+export async function pickCodec(container: Container, size: Size): Promise<VideoCodec | null> {
+  if (typeof VideoEncoder === 'undefined') return null;
+  return getFirstEncodableVideoCodec(formats[container](false).getSupportedVideoCodecs(), size);
+}
+
+/** Exports with the browser's own codecs, which usually run on dedicated hardware. */
+export const exportWithWebCodecs: RunExport = async ({ clip, recipe, destination, signal, onProgress }) => {
+  const { source, orientation, crop, output: size, trim, frameRate, container } = recipe;
+  const codec = await pickCodec(container, size);
+  if (!codec) throw new ExportError('Your browser can’t encode this format at this size.');
+
+  // Mediabunny applies these in the same order as the editor: rotate, mirror, crop, resize.
+  const conversion = await Conversion.init({
+    input: clip.input,
+    output: new Output({ format: formats[container](destination.streaming), target: destination.target }),
+    tracks: 'primary',
+    video: {
+      rotate: orientation.rotation,
+      flip: orientation.mirrored,
+      // Bake the turn into the pixels, since some players ignore rotation metadata.
+      allowTransformationMetadata: false,
+      crop:
+        crop.width * crop.height < source.width * source.height
+          ? { left: crop.x, top: crop.y, width: crop.width, height: crop.height }
+          : undefined,
+      width: size.width,
+      height: size.height,
+      fit: 'fill',
+      frameRate: frameRate ?? undefined,
+      codec,
+      quality: QUALITY_HIGH,
+      // Copying compressed video can only start on a key frame; encoding makes the trim exact.
+      forceTranscode: true,
+    },
+    trim: trim ?? undefined,
+    showWarnings: false,
+  });
+  signal.throwIfAborted();
+
+  const lost = conversion.discardedTracks;
+  if (!conversion.isValid || lost.some(({ track }) => track.type === 'video')) {
+    throw new ExportError('Your browser can’t convert this video. Try the other format, or run the FFmpeg command.');
+  }
+
+  signal.addEventListener('abort', () => void conversion.cancel(), { once: true });
+  conversion.onProgress = onProgress;
+  await conversion.execute();
+  return lost.filter(({ track }) => track.type === 'audio').map(describeLostAudio);
+};
+
+function describeLostAudio({ reason }: DiscardedTrack): string {
+  const cause =
+    reason === 'no_encodable_target_codec'
+      ? 'your browser can’t encode audio for this format'
+      : 'your browser can’t decode this file’s audio';
+  return `Saved without sound: ${cause}. The FFmpeg command will keep it.`;
+}

@@ -1,0 +1,136 @@
+.view-switch {
+  justify-self: center;
+  display: flex;
+  gap: 4px;
+  margin-top: 12px;
+}
+
+#stage {
+  position: relative;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  min-height: 0;
+  overflow: hidden;
+}
+
+#frame {
+  position: relative;
+}
+
+#frame .clip {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: #000;
+}
+
+#video {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  max-width: none;
+}
+
+#crop-shade {
+  position: absolute;
+  box-shadow: 0 0 0 9999px rgb(10 11 12 / 0.68);
+}
+
+#crop-box {
+  position: absolute;
+  cursor: move;
+  touch-action: none;
+  border: 1px solid #fff;
+  /* Thirds guides, shown while the box is in use. */
+  --guide: rgb(255 255 255 / 0.35);
+}
+
+#crop-box:is(:hover, :focus) {
+  background:
+    linear-gradient(var(--guide) 0 0) 33.33% 0 / 1px 100% no-repeat,
+    linear-gradient(var(--guide) 0 0) 66.67% 0 / 1px 100% no-repeat,
+    linear-gradient(var(--guide) 0 0) 0 33.33% / 100% 1px no-repeat,
+    linear-gradient(var(--guide) 0 0) 0 66.67% / 100% 1px no-repeat;
+}
+
+/* Handles: a generous grab area with a small visible mark. */
+#crop-box i {
+  position: absolute;
+  display: grid;
+  place-items: center;
+}
+
+#crop-box i::after {
+  content: '';
+  background: var(--accent);
+  border-radius: 2px;
+}
+
+#crop-box i:is([data-handle='n'], [data-handle='s']) {
+  left: 12px;
+  right: 12px;
+  height: 20px;
+  cursor: ns-resize;
+}
+
+#crop-box i:is([data-handle='e'], [data-handle='w']) {
+  top: 12px;
+  bottom: 12px;
+  width: 20px;
+  cursor: ew-resize;
+}
+
+#crop-box i:is([data-handle='n'], [data-handle='s'])::after {
+  width: min(28px, 60%);
+  height: 4px;
+}
+
+#crop-box i:is([data-handle='e'], [data-handle='w'])::after {
+  width: 4px;
+  height: min(28px, 60%);
+}
+
+#crop-box i:is([data-handle='nw'], [data-handle='ne'], [data-handle='sw'], [data-handle='se']) {
+  width: 26px;
+  height: 26px;
+}
+
+#crop-box i:is([data-handle='nw'], [data-handle='ne'], [data-handle='sw'], [data-handle='se'])::after {
+  width: 12px;
+  height: 12px;
+}
+
+#crop-box i:is([data-handle='nw'], [data-handle='se']) {
+  cursor: nwse-resize;
+}
+
+#crop-box i:is([data-handle='ne'], [data-handle='sw']) {
+  cursor: nesw-resize;
+}
+
+#crop-box i[data-handle='n'] { top: -10px; }
+#crop-box i[data-handle='s'] { bottom: -10px; }
+#crop-box i[data-handle='w'] { left: -10px; }
+#crop-box i[data-handle='e'] { right: -10px; }
+#crop-box i[data-handle^='n']:not([data-handle='n']) { top: -13px; }
+#crop-box i[data-handle^='s']:not([data-handle='s']) { bottom: -13px; }
+#crop-box i:is([data-handle='nw'], [data-handle='sw']) { left: -13px; }
+#crop-box i:is([data-handle='ne'], [data-handle='se']) { right: -13px; }
+
+#result {
+  position: absolute;
+  inset: 20px;
+  margin: auto;
+  max-width: calc(100% - 40px);
+  max-height: calc(100% - 40px);
+}
+
+#stage[data-view='edit'] #result {
+  display: none;
+}
+
+/* Hidden, not removed: the preview reads its frames from this video. */
+#stage[data-view='result'] #frame {
+  visibility: hidden;
+}

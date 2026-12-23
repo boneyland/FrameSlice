@@ -1,0 +1,164 @@
+#timeline {
+  padding: 12px 24px 20px;
+  border-top: 1px solid var(--line);
+  background: var(--panel);
+}
+
+.transport {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  margin-bottom: 14px;
+}
+
+#play {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border-radius: 50%;
+}
+
+#play svg {
+  width: 20px;
+}
+
+#play:not([data-playing='true']) .icon-pause,
+#play[data-playing='true'] .icon-play {
+  display: none;
+}
+
+#clock {
+  min-width: 7ch;
+  font-size: 16px;
+}
+
+.trim-fields {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.trim-fields label {
+  color: var(--muted);
+}
+
+.trim-fields input {
+  width: 10ch;
+  margin-left: 4px;
+  padding: 0 8px;
+  color: var(--text);
+}
+
+.trim-fields button {
+  margin-right: 8px;
+}
+
+.length {
+  margin-left: auto;
+  color: var(--muted);
+}
+
+.length b {
+  color: var(--text);
+  font-weight: 500;
+}
+
+#track {
+  --start: 0%;
+  --end: 100%;
+  position: relative;
+  height: 56px;
+  touch-action: none;
+  user-select: none;
+}
+
+#film {
+  display: flex;
+  height: 100%;
+  overflow: hidden;
+  border-radius: var(--radius);
+  background: var(--control);
+  cursor: pointer;
+}
+
+#film canvas {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 100%;
+  object-fit: cover;
+}
+
+.cut,
+.kept,
+#playhead {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  pointer-events: none;
+}
+
+.cut {
+  background: rgb(18 19 21 / 0.78);
+}
+
+.cut.before {
+  left: 0;
+  width: var(--start);
+}
+
+.cut.after {
+  left: var(--end);
+  right: 0;
+}
+
+.kept {
+  left: var(--start);
+  right: calc(100% - var(--end));
+  border-block: 3px solid var(--accent);
+}
+
+#playhead {
+  width: 2px;
+  margin-left: -1px;
+  top: -5px;
+  bottom: -5px;
+  background: #fff;
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 0.5);
+}
+
+/* Handles sit outside the kept part, so they never cover what stays in. */
+.trim-handle {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 14px;
+  background: var(--accent);
+  cursor: ew-resize;
+}
+
+.trim-handle::before {
+  content: '';
+  position: absolute;
+  inset: 0 -5px;
+}
+
+.trim-handle::after {
+  content: '';
+  position: absolute;
+  inset: 18px 6px;
+  background: var(--on-accent);
+}
+
+#trim-start {
+  left: calc(var(--start) - 14px);
+  border-radius: var(--radius) 0 0 var(--radius);
+}
+
+#trim-end {
+  left: var(--end);
+  border-radius: 0 var(--radius) var(--radius) 0;
+}

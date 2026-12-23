@@ -1,0 +1,53 @@
+/** Finds an element that index.html is known to contain. */
+export function byId<T extends HTMLElement = HTMLElement>(id: string): T {
+  const element = document.getElementById(id);
+  if (!element) throw new Error(`Missing #${id}`);
+  return element as T;
+}
+
+/** Sets an input's value unless the user is typing in it. */
+export function showValue(input: HTMLInputElement, value: string | number) {
+  if (document.activeElement !== input) input.value = String(value);
+}
+
+/** Runs the handler with the number typed into the field, and restores the field when it isn't usable. */
+export function onNumber(
+  input: HTMLInputElement,
+  signal: AbortSignal,
+  handler: (value: number) => void,
+  restore: () => void,
+) {
+  input.addEventListener(
+    'change',
+    () => {
+      const value = input.valueAsNumber;
+      if (Number.isFinite(value) && value >= Number(input.min || 0)) handler(value);
+      restore();
+    },
+    { signal },
+  );
+}
+
+/** Tracks a drag from pointerdown to release, even when the pointer leaves the element. */
+export function onDrag(
+  element: HTMLElement,
+  signal: AbortSignal,
+  begin: (event: PointerEvent) => ((event: PointerEvent) => void) | null,
+) {
+  element.addEventListener(
+    'pointerdown',
+    (down) => {
+      if (down.button !== 0) return;
+      const move = begin(down);
+      if (!move) return;
+      down.preventDefault();
+      element.setPointerCapture(down.pointerId);
+      const stop = new AbortController();
+      element.addEventListener('pointermove', move, { signal: stop.signal });
+      for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) {
+        element.addEventListener(type, () => stop.abort(), { signal: stop.signal });
+      }
+    },
+    { signal },
+  );
+}

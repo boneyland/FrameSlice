@@ -1,0 +1,22 @@
+# Render Blueprint: https://render.com/docs/blueprint-spec
+services:
+  - type: web
+    runtime: static
+    name: video-cropper
+    buildCommand: npm ci --include=dev && npm run build
+    staticPublishPath: ./dist
+    # Deploy only once the GitHub Actions checks have passed.
+    autoDeployTrigger: checksPass
+    headers:
+      # These two let FFmpeg use several threads.
+      - path: /*
+        name: Cross-Origin-Opener-Policy
+        value: same-origin
+      - path: /*
+        name: Cross-Origin-Embedder-Policy
+        value: require-corp
+      # File names in assets/ change with their contents, so browsers can keep them.
+      # This saves downloading the 35 MB FFmpeg engine again on each visit.
+      - path: /assets/*
+        name: Cache-Control
+        value: public, max-age=31536000, immutable

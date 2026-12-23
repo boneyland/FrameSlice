@@ -1,0 +1,48 @@
+import { ALL_FORMATS, BlobSource, Input, type InputVideoTrack } from 'mediabunny';
+import type { SourceInfo } from '../state/editor';
+
+export class ClipError extends Error {}
+
+/** An opened video file. Call dispose() when finished with it. */
+export type Clip = {
+  file: File;
+  input: Input;
+  track: InputVideoTrack;
+  info: SourceInfo;
+  hasAudio: boolean;
+  /** Whether WebCodecs can decode it. If not, the preview player and FFmpeg do the work. */
+  decodable: boolean;
+  dispose(): void;
+};
+
+export async function openClip(file: File): Promise<Clip> {
+  const input = new Input({ source: new BlobSource(file), formats: ALL_FORMATS });
+  try {
+    if (!(await input.canRead())) throw new ClipError('This file isn’t a video format the app can read. Try MP4, MOV, WebM or MKV.');
+
+    const track = await input.getPrimaryVideoTrack();
+    if (!track) throw new ClipError('This file has no video in it.');
+    const decodable = typeof VideoDecoder !== 'undefined' && (await track.canDecode());
+
+    const [width, height, pixel, duration, stats, audio] = await Promise.all([
+      track.getDisplayWidth(),
+      track.getDisplayHeight(),
+      track.getPixelAspectRatio(),
+      input.computeDuration(),
+      track.computePacketStats(200),
+      input.getPrimaryAudioTrack(),
+    ]);
+    return {
+      file,
+      input,
+      track,
+      info: { width, height, squarePixels: pixel.num === pixel.den, duration, frameRate: stats.averagePacketRate },
+      hasAudio: audio !== null,
+      decodable,
+      dispose: () => input.dispose(),
+    };
+  } catch (error) {
+    input.dispose();
+    throw error;
+  }
+}
