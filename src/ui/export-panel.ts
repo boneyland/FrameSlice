@@ -75,6 +75,8 @@ export function mountExport(clips: ReadonlyMap<SourceInfo, Clip>, editor: Editor
       });
       job.signal.throwIfAborted();
       const bytes = await destination.finish();
+      // Nothing can be edited during an export, so this is what was exported.
+      editor.markSaved();
       say([`Saved ${destination.name} (${formatBytes(bytes)}).`, ...warnings].join(' '));
     } catch (error) {
       await destination?.discard();
@@ -119,7 +121,7 @@ export function mountExport(clips: ReadonlyMap<SourceInfo, Clip>, editor: Editor
   start.addEventListener('click', run, { signal });
   saveFrame.addEventListener('click', writeFrame, { signal });
   cancel.addEventListener('click', () => current?.abort(), { signal });
-  window.addEventListener('beforeunload', (event) => current && event.preventDefault(), { signal });
+  window.addEventListener('beforeunload', (event) => (current || editor.hasUnsavedEdits) && event.preventDefault(), { signal });
 }
 
 /** In seconds. Longer animations are better off as videos. */

@@ -65,6 +65,10 @@ The FFmpeg command shown in the app comes from the same code as the fallback (`s
 
 The menu beside the clock plays the preview at 0.25× to 4×. It isn't an edit: exports and the FFmpeg command keep the original speed, and opening another video sets it back to 1×.
 
+## Unsaved edits
+
+Closing or reloading the page, or opening another video, asks first if there are edits that haven't been exported. Edits aren't stored, so they can't be brought back after that. Some browsers, mostly on phones, close pages without asking.
+
 ## Saving a frame
 
 **Save frame as PNG** saves the frame at the playhead with the crop, turns and flips applied, at the size the video would export at. It's taken from the browser's video player, not from an exported file, so it has no compression loss from exporting.

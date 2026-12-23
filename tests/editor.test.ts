@@ -344,3 +344,26 @@ describe('undo and redo', () => {
     expect(editor.trim.start).toBe(3);
   });
 });
+
+describe('unsaved edits', () => {
+  it('are those made since opening or the last export', () => {
+    const editor = new Editor(source);
+    expect(editor.hasUnsavedEdits).toBe(false);
+    editor.setTrim('end', 5);
+    expect(editor.hasUnsavedEdits).toBe(true);
+    editor.markSaved();
+    expect(editor.hasUnsavedEdits).toBe(false);
+    editor.undo();
+    expect(editor.hasUnsavedEdits).toBe(true);
+    editor.redo();
+    expect(editor.hasUnsavedEdits).toBe(false);
+  });
+  it('leave out the defaults for animations, and the format', () => {
+    const editor = new Editor(source, { container: 'webp' });
+    expect(editor.hasUnsavedEdits).toBe(false);
+    editor.update({ quality: 'low' });
+    editor.split(5);
+    editor.undo();
+    expect(editor.hasUnsavedEdits).toBe(false);
+  });
+});

@@ -23,9 +23,13 @@ const message = byId('message');
 let session = new AbortController();
 /** Puts more files on the track of the open video. */
 let addToSession = async (_files: File[]) => {};
+/** Whether the open video has edits that would be lost. */
+let hasUnsavedEdits = () => false;
 
 async function open([file, ...rest]: File[]) {
   if (!file) return;
+  if (hasUnsavedEdits() && !confirm('Open another video? Your edits to this one haven’t been exported and will be lost.')) return;
+  hasUnsavedEdits = () => false;
   const opening = new AbortController();
   const { signal } = opening;
   session.abort();
@@ -44,6 +48,7 @@ async function open([file, ...rest]: File[]) {
     editor.subscribe((state, previous) => {
       if (state.container !== previous.container || state.quality !== previous.quality) savePreferences(state);
     });
+    hasUnsavedEdits = () => editor.hasUnsavedEdits;
     const player = new Player(editor, video, signal);
     mountTitle(clips, editor);
     mountStage(editor, player, signal);

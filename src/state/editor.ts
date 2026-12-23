@@ -91,6 +91,8 @@ export class Editor extends Store<Edit> {
   #future: Edit[] = [];
   /** The state before the step in progress, such as a drag. */
   #stepStart: Edit | null = null;
+  /** The state last exported, or the one started from. */
+  #saved: Edit;
   /** Whether the frame rate was lowered by choosing WebP, not by the user. */
   #autoRate = false;
 
@@ -99,6 +101,16 @@ export class Editor extends Store<Edit> {
     super({ ...untouched(source, [source]), ...preferences });
     // Not through this class's own update, as there is nothing to undo yet.
     if (this.state.container === 'webp') super.update(this.#animationDefaults(this.state));
+    this.#saved = this.state;
+  }
+
+  /** Whether closing the video would lose edits that no export contains. */
+  get hasUnsavedEdits(): boolean {
+    return !sameEdits(this.#saved, this.state);
+  }
+
+  markSaved() {
+    this.#saved = this.state;
   }
 
   override update(patch: Partial<Edit>) {
