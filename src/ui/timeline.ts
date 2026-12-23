@@ -1,4 +1,5 @@
 import { formatTime, parseTime, type Trim } from '../core/time';
+import { totalLength } from '../core/parts';
 import type { Clip } from '../media/clip';
 import { filmstrip } from '../media/filmstrip';
 import type { Editor } from '../state/editor';
@@ -14,6 +15,11 @@ export function mountTimeline(clip: Clip, editor: Editor, player: Player, signal
   const playButton = byId<HTMLButtonElement>('play');
   const clock = byId('clock');
   const length = byId('clip-length');
+  const segments = byId('segments');
+  const partList = byId('part-list');
+  const splitButton = byId<HTMLButtonElement>('split');
+  const addButton = byId<HTMLButtonElement>('add-part');
+  const removeButton = byId<HTMLButtonElement>('remove-part');
   const { duration } = editor.source;
   const percent = (time: number) => `${(Math.min(time, duration) / duration) * 100}%`;
   const timeAt = (event: PointerEvent) => {
@@ -30,24 +36,76 @@ export function mountTimeline(clip: Clip, editor: Editor, player: Player, signal
   const setEdge = (edge: keyof Trim, time: number) => {
     editor.setTrim(edge, time);
     player.pause();
-    player.seek(editor.state.trim[edge]);
+    player.seek(editor.trim[edge]);
   };
 
-  editor.subscribe(({ trim }) => {
+  const selectPart = (index: number) => {
+    editor.selectPart(index);
+    player.pause();
+    player.seek(editor.trim.start);
+  };
+
+  /** Dims what is removed and outlines what is kept. */
+  const drawSegments = () => {
+    const { parts, selected } = editor.state;
+    const segment = (name: string, start: number, end: number) => {
+      const element = document.createElement('div');
+      element.className = name;
+      element.style.left = percent(start);
+      element.style.right = `calc(100% - ${percent(end)})`;
+      return element;
+    };
+    segments.replaceChildren(
+      ...[...parts, { start: duration, end: duration }].map(({ start }, i) => segment('cut', parts[i - 1]?.end ?? 0, start)),
+      ...parts.map(({ start, end }, i) => segment(i === selected ? 'kept selected' : 'kept', start, end)),
+    );
+  };
+
+  const drawPartList = () => {
+    const { parts, selected } = editor.state;
+    partList.hidden = parts.length < 2;
+    // Only rebuilt when the count changes, so a focused button keeps its focus.
+    if (partList.childElementCount !== parts.length) {
+      partList.replaceChildren(
+        ...parts.map((_, i) => {
+          const button = document.createElement('button');
+          button.type = 'button';
+          button.textContent = String(i + 1);
+          button.setAttribute('aria-label', `Part ${i + 1}`);
+          button.addEventListener('click', () => selectPart(i), { signal });
+          return button;
+        }),
+      );
+    }
+    [...partList.children].forEach((button, i) => button.setAttribute('aria-pressed', String(i === selected)));
+  };
+
+  const updateButtons = () => {
+    splitButton.disabled = !editor.canSplit(player.time);
+    addButton.disabled = !editor.canAdd(player.time);
+    removeButton.disabled = editor.state.parts.length < 2;
+  };
+
+  editor.subscribe(({ parts }) => {
+    const { trim, trimLimits } = editor;
+    drawSegments();
+    drawPartList();
+    updateButtons();
     track.style.setProperty('--start', percent(trim.start));
     track.style.setProperty('--end', percent(trim.end));
     for (const { edge, handle, field } of edges) {
-      handle.setAttribute('aria-valuemax', String(duration));
+      handle.setAttribute('aria-valuemin', trimLimits.start.toFixed(2));
+      handle.setAttribute('aria-valuemax', trimLimits.end.toFixed(2));
       handle.setAttribute('aria-valuenow', trim[edge].toFixed(2));
       handle.setAttribute('aria-valuetext', formatTime(trim[edge]));
       showValue(field, formatTime(trim[edge]));
     }
-    length.textContent = formatTime(trim.end - trim.start);
+    length.textContent = formatTime(totalLength(parts));
   });
 
   for (const { edge, handle, field } of edges) {
     onDrag(handle, signal, (down) => {
-      const grabbedAt = timeAt(down) - editor.state.trim[edge];
+      const grabbedAt = timeAt(down) - editor.trim[edge];
       handle.focus();
       return (move) => setEdge(edge, timeAt(move) - grabbedAt);
     });
@@ -58,7 +116,7 @@ export function mountTimeline(clip: Clip, editor: Editor, player: Player, signal
         if (!direction) return;
         event.preventDefault();
         event.stopPropagation();
-        setEdge(edge, editor.state.trim[edge] + direction * (event.shiftKey ? 1 : 0.1));
+        setEdge(edge, editor.trim[edge] + direction * (event.shiftKey ? 1 : 0.1));
       },
       { signal },
     );
@@ -67,7 +125,7 @@ export function mountTimeline(clip: Clip, editor: Editor, player: Player, signal
       () => {
         const time = parseTime(field.value);
         if (time !== null) setEdge(edge, time);
-        field.value = formatTime(editor.state.trim[edge]);
+        field.value = formatTime(editor.trim[edge]);
       },
       { signal },
     );
@@ -75,15 +133,22 @@ export function mountTimeline(clip: Clip, editor: Editor, player: Player, signal
   }
 
   onDrag(byId('film'), signal, (down) => {
+    const time = timeAt(down);
+    editor.selectPart(editor.state.parts.findIndex(({ start, end }) => time >= start && time < end));
     player.pause();
-    player.seek(timeAt(down));
+    player.seek(time);
     return (move) => player.seek(timeAt(move));
   });
+
+  splitButton.addEventListener('click', () => editor.split(player.time), { signal });
+  addButton.addEventListener('click', () => editor.add(player.time), { signal });
+  removeButton.addEventListener('click', () => editor.removePart(), { signal });
 
   playButton.addEventListener('click', () => player.toggle(), { signal });
   const showTime = () => {
     playhead.style.left = percent(player.time);
     clock.textContent = formatTime(player.time);
+    updateButtons();
     playButton.dataset.playing = String(player.playing);
     playButton.setAttribute('aria-label', player.playing ? 'Pause' : 'Play');
   };
@@ -101,6 +166,9 @@ export function mountTimeline(clip: Clip, editor: Editor, player: Player, signal
       else if (event.key === 'ArrowRight') player.step(event.shiftKey ? 10 : 1);
       else if (event.key === 'i') setEdge('start', player.time);
       else if (event.key === 'o') setEdge('end', player.time);
+      else if (event.key === 's') editor.split(player.time);
+      else if (event.key === 'a') editor.add(player.time);
+      else if (event.key === 'Delete' || event.key === 'Backspace') editor.removePart();
       else return;
       event.preventDefault();
     },

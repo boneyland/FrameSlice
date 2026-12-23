@@ -1,3 +1,4 @@
+import { resultTime } from '../core/parts';
 import type { Editor } from '../state/editor';
 import { byId } from './dom';
 import type { Player } from './player';
@@ -29,9 +30,9 @@ export function mountResult(editor: Editor, player: Player) {
 
   player.onTick(() => {
     if (!active) return;
-    const { frameRate, trim } = editor.state;
+    const { frameRate, parts } = editor.state;
     // While playing, hold each frame for as long as the chosen rate would.
-    const frame = frameRate && player.playing ? Math.floor((player.time - trim.start) * frameRate + 1e-3) : NaN;
+    const frame = frameRate && player.playing ? Math.floor(resultTime(parts, player.time) * frameRate + 1e-3) : NaN;
     if (frame === shownFrame) return;
     shownFrame = frame;
     draw();

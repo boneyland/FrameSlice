@@ -1,7 +1,8 @@
 import { clamp } from '../core/geometry';
+import { playableTime } from '../core/parts';
 import type { Editor } from '../state/editor';
 
-/** Plays the clip, looping inside the trimmed range. */
+/** Plays the clip, skipping what was removed and looping at the end. */
 export class Player {
   #tickers = new Set<() => void>();
   #frame = 0;
@@ -13,8 +14,10 @@ export class Player {
   ) {
     const tick = () => {
       this.#frame = 0;
-      const { start, end } = editor.state.trim;
-      if (!video.paused && (video.currentTime >= end || video.ended)) video.currentTime = start;
+      const time = video.currentTime;
+      const next = video.ended ? editor.state.parts[0]!.start : playableTime(editor.state.parts, time);
+      // Browsers may land a hair before the time asked for, which mustn't cause another seek.
+      if (!video.paused && !video.seeking && Math.abs(next - time) > 0.01) video.currentTime = next;
       this.#notify();
       if (!video.paused) this.#frame = requestAnimationFrame(tick);
     };
@@ -22,7 +25,7 @@ export class Player {
     video.addEventListener(
       'ended',
       () => {
-        video.currentTime = editor.state.trim.start;
+        video.currentTime = editor.state.parts[0]!.start;
         void video.play();
       },
       { signal },
@@ -51,8 +54,10 @@ export class Player {
 
   toggle() {
     if (this.playing) return this.video.pause();
-    const { start, end } = this.editor.state.trim;
-    if (this.time < start || this.time >= end - 0.05) this.video.currentTime = start;
+    const { parts } = this.editor.state;
+    // From the very end of a part, go straight on to the next.
+    const next = playableTime(parts, this.time + 0.05);
+    if (Math.abs(next - this.time) > 0.051) this.video.currentTime = next;
     // Rejects harmlessly if paused again before playback begins.
     this.video.play().catch(() => {});
   }

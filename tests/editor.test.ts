@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
+import { playableTime, resultTime } from '../src/core/parts';
 import { outputSize } from '../src/core/resize';
 import { formatTime, moveTrimEdge, parseTime } from '../src/core/time';
 import { Editor } from '../src/state/editor';
 
-const source = { width: 1920, height: 1080, squarePixels: true, duration: 10, frameRate: 30 };
+const source = { width: 1920, height: 1080, squarePixels: true, hasAudio: true, duration: 10, frameRate: 30 };
 
 describe('output size', () => {
   it('is always even', () => {
@@ -25,8 +26,18 @@ describe('time', () => {
     expect(parseTime('')).toBeNull();
   });
   it('never lets the trim edges cross', () => {
-    expect(moveTrimEdge({ start: 2, end: 5 }, 'start', 9, 10).start).toBeCloseTo(4.9);
-    expect(moveTrimEdge({ start: 2, end: 5 }, 'end', 0, 10).end).toBeCloseTo(2.1);
+    expect(moveTrimEdge({ start: 2, end: 5 }, 'start', 9, { start: 0, end: 10 }).start).toBeCloseTo(4.9);
+    expect(moveTrimEdge({ start: 2, end: 5 }, 'end', 0, { start: 0, end: 10 }).end).toBeCloseTo(2.1);
+  });
+});
+
+describe('parts', () => {
+  const parts = [{ start: 1, end: 3 }, { start: 6, end: 8 }];
+  it('skips gaps in playback and loops', () => {
+    expect([0, 2, 3, 7, 8].map((time) => playableTime(parts, time))).toEqual([1, 2, 6, 7, 1]);
+  });
+  it('maps source time to result time', () => {
+    expect([0, 2, 5, 7, 9].map((time) => resultTime(parts, time))).toEqual([0, 1, 2, 3, 4]);
   });
 });
 
@@ -47,6 +58,36 @@ describe('editor', () => {
     editor.setTrim('start', 3);
     editor.reset();
     expect(editor.state).toEqual(before);
-    expect(editor.trimmed).toBe(false);
+    expect(editor.kept).toBeNull();
+  });
+  it('cuts out the middle', () => {
+    const editor = new Editor(source);
+    editor.split(3);
+    editor.split(6);
+    expect(editor.state.selected).toBe(2);
+    // Splitting alone removes nothing.
+    expect(editor.kept).toBeNull();
+    editor.selectPart(1);
+    editor.removePart();
+    expect(editor.kept).toEqual([{ start: 0, end: 3 }, { start: 6, end: 10 }]);
+    editor.setTrim('start', 1);
+    expect(editor.trim).toEqual({ start: 3, end: 10 });
+    expect(editor.kept).toBeNull();
+  });
+  it('adds parts only where footage was removed', () => {
+    const editor = new Editor(source);
+    expect(editor.canAdd(5)).toBe(false);
+    editor.setTrim('start', 4);
+    editor.setTrim('end', 6);
+    editor.add(8);
+    editor.add(1);
+    expect(editor.state.parts).toEqual([{ start: 1, end: 4 }, { start: 4, end: 6 }, { start: 8, end: 10 }]);
+    expect(editor.state.selected).toBe(0);
+    expect(editor.canSplit(7)).toBe(false);
+  });
+  it('always keeps one part', () => {
+    const editor = new Editor(source);
+    editor.removePart();
+    expect(editor.state.parts).toHaveLength(1);
   });
 });

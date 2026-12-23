@@ -40,7 +40,7 @@ async function open(file: File) {
     message.textContent = '';
     byId('file-name').textContent = file.name;
     const { width, height, frameRate } = clip.info;
-    byId('file-info').textContent = `${width} × ${height}, ${Number(frameRate.toFixed(2))} fps${clip.hasAudio ? '' : ', no sound'}`;
+    byId('file-info').textContent = `${width} × ${height}, ${Number(frameRate.toFixed(2))} fps${clip.info.hasAudio ? '' : ', no sound'}`;
 
     const editor = new Editor(clip.info);
     const player = new Player(video, editor, opening.signal);

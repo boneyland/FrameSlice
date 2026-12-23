@@ -35,7 +35,9 @@
   font-size: 16px;
 }
 
-.trim-fields {
+.trim-fields,
+.part-tools,
+#part-list {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -55,6 +57,11 @@
 
 .trim-fields button {
   margin-right: 8px;
+}
+
+#part-list button {
+  min-width: 34px;
+  padding: 0 8px;
 }
 
 .length {
@@ -105,20 +112,15 @@
   background: rgb(18 19 21 / 0.78);
 }
 
-.cut.before {
-  left: 0;
-  width: var(--start);
-}
-
-.cut.after {
-  left: var(--end);
-  right: 0;
-}
-
 .kept {
-  left: var(--start);
-  right: calc(100% - var(--end));
-  border-block: 3px solid var(--accent);
+  border: 2px solid var(--muted);
+  border-radius: var(--radius);
+}
+
+.kept.selected {
+  border: solid var(--accent);
+  border-width: 3px 0;
+  border-radius: 0;
 }
 
 #playhead {

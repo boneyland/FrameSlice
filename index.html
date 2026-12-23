@@ -60,16 +60,20 @@
               <label>End <input id="trim-end-time" class="number" type="text" autocomplete="off" /></label>
               <button id="mark-end" type="button" title="End at the playhead (O)">Set end</button>
             </div>
+            <div class="part-tools">
+              <button id="split" type="button" title="Cut in two at the playhead (S)">Split</button>
+              <button id="add-part" type="button" title="Keep another part, starting at the playhead (A)">Add part</button>
+              <button id="remove-part" type="button" title="Remove the selected part (Delete)">Remove part</button>
+              <div id="part-list" role="group" aria-label="Selected part" hidden></div>
+            </div>
             <span class="length">Length <b id="clip-length" class="number"></b></span>
           </div>
           <div id="track">
             <div id="film"></div>
-            <div class="cut before"></div>
-            <div class="cut after"></div>
-            <div class="kept"></div>
+            <div id="segments"></div>
             <div id="playhead"></div>
-            <div id="trim-start" class="trim-handle" role="slider" tabindex="0" aria-label="Start of clip" aria-valuemin="0"></div>
-            <div id="trim-end" class="trim-handle" role="slider" tabindex="0" aria-label="End of clip" aria-valuemin="0"></div>
+            <div id="trim-start" class="trim-handle" role="slider" tabindex="0" aria-label="Start of part"></div>
+            <div id="trim-end" class="trim-handle" role="slider" tabindex="0" aria-label="End of part"></div>
           </div>
         </section>
       </main>

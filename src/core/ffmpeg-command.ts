@@ -1,17 +1,17 @@
 import type { Orientation, Rect, Size } from './geometry';
-import type { Trim } from './time';
+import type { Parts } from './parts';
 
 export type Container = 'mp4' | 'webm';
 
 /** Everything FFmpeg needs to know to repeat an edit. */
 export type Recipe = {
   /** Size as displayed, with square pixels. */
-  source: Size & { squarePixels: boolean };
+  source: Size & { squarePixels: boolean; hasAudio: boolean };
   orientation: Orientation;
   crop: Rect;
   output: Size;
-  /** null when the whole clip is kept. */
-  trim: Trim | null;
+  /** What to keep, joined in order. null when that is the whole clip. */
+  parts: Parts | null;
   frameRate: number | null;
   container: Container;
 };
@@ -65,15 +65,51 @@ export function videoFilters({ source, orientation, crop, output, frameRate }: R
   return filters;
 }
 
-export function ffmpegArgs(recipe: Recipe, input: string, output: string, effort: Effort): string[] {
-  const { trim, container } = recipe;
+/** Cuts the parts out of one input and joins them. Times count from the start of the first part. */
+function joinGraph(recipe: Recipe, parts: Parts): string {
+  const { hasAudio } = recipe.source;
+  const origin = parts[0]!.start;
+  const cut = (kind: 'v' | 'a') => {
+    const prefix = kind === 'a' ? 'a' : '';
+    const copies = parts.map((_, i) => `[${kind}in${i}]`).join('');
+    return [
+      `[0:${kind}:0]${prefix}split=${parts.length}${copies}`,
+      ...parts.map(({ start, end }, i) => {
+        const from = number(start - origin);
+        // Subtracting the cut time, not the first timestamp, keeps sound and picture in step.
+        return `[${kind}in${i}]${prefix}trim=${from}:${number(end - origin)},${prefix}setpts=PTS-${from}/TB[${kind}${i}]`;
+      }),
+    ];
+  };
   const filters = videoFilters(recipe);
+  const pads = parts.map((_, i) => `[v${i}]${hasAudio ? `[a${i}]` : ''}`).join('');
+  return [
+    ...cut('v'),
+    ...(hasAudio ? cut('a') : []),
+    `${pads}concat=n=${parts.length}:v=1:a=${hasAudio ? 1 : 0}${filters.length ? '[joined]' : '[v]'}${hasAudio ? '[a]' : ''}`,
+    ...(filters.length ? [`[joined]${filters.join(',')}[v]`] : []),
+  ].join(';');
+}
+
+/** Picks the streams and filters them. */
+function streamArgs(recipe: Recipe): string[] {
+  const { parts, source } = recipe;
+  if (parts && parts.length > 1) {
+    return ['-filter_complex', joinGraph(recipe, parts), '-map', '[v]', ...(source.hasAudio ? ['-map', '[a]'] : [])];
+  }
+  const filters = videoFilters(recipe);
+  return ['-map', '0:v:0', '-map', '0:a:0?', ...(filters.length ? ['-vf', filters.join(',')] : [])];
+}
+
+export function ffmpegArgs(recipe: Recipe, input: string, output: string, effort: Effort): string[] {
+  const { parts, container } = recipe;
+  const start = parts?.[0]?.start ?? 0;
+  const end = parts?.at(-1)?.end ?? 0;
   return [
     // Before -i, so FFmpeg jumps to the start rather than decoding up to it. Still frame-exact when encoding.
-    ...(trim ? ['-ss', number(trim.start), '-t', number(trim.end - trim.start)] : []),
+    ...(parts ? ['-ss', number(start), '-t', number(end - start)] : []),
     ...['-i', input],
-    ...['-map', '0:v:0', '-map', '0:a:0?'],
-    ...(filters.length ? ['-vf', filters.join(',')] : []),
+    ...streamArgs(recipe),
     ...encoders[container][effort],
     ...['-pix_fmt', 'yuv420p'],
     ...audio[container],

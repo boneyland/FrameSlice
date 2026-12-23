@@ -9,7 +9,6 @@ export type Clip = {
   input: Input;
   track: InputVideoTrack;
   info: SourceInfo;
-  hasAudio: boolean;
   /** Whether WebCodecs can decode it. If not, the preview player and FFmpeg do the work. */
   decodable: boolean;
   dispose(): void;
@@ -36,8 +35,14 @@ export async function openClip(file: File): Promise<Clip> {
       file,
       input,
       track,
-      info: { width, height, squarePixels: pixel.num === pixel.den, duration, frameRate: stats.averagePacketRate },
-      hasAudio: audio !== null,
+      info: {
+        width,
+        height,
+        squarePixels: pixel.num === pixel.den,
+        hasAudio: audio !== null,
+        duration,
+        frameRate: stats.averagePacketRate,
+      },
       decodable,
       dispose: () => input.dispose(),
     };

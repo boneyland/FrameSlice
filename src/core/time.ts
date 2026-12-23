@@ -22,9 +22,9 @@ export function parseTime(text: string): number | null {
   return parts.reduce((total, part) => total * 60 + Number(part), 0);
 }
 
-export function moveTrimEdge(trim: Trim, edge: keyof Trim, time: number, duration: number): Trim {
-  const gap = Math.min(MIN_CLIP, duration);
+export function moveTrimEdge(trim: Trim, edge: keyof Trim, time: number, limits: Trim): Trim {
+  const gap = Math.min(MIN_CLIP, limits.end - limits.start);
   return edge === 'start'
-    ? { ...trim, start: clamp(time, 0, trim.end - gap) }
-    : { ...trim, end: clamp(time, trim.start + gap, duration) };
+    ? { ...trim, start: clamp(time, limits.start, trim.end - gap) }
+    : { ...trim, end: clamp(time, trim.start + gap, limits.end) };
 }

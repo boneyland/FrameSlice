@@ -26,7 +26,8 @@ export async function pickCodec(container: Container, size: Size): Promise<Video
 
 /** Exports with the browser's own codecs, which usually run on dedicated hardware. */
 export const exportWithWebCodecs: RunExport = async ({ clip, recipe, destination, signal, onProgress }) => {
-  const { source, orientation, crop, output: size, trim, frameRate, container } = recipe;
+  const { source, orientation, crop, output: size, parts, frameRate, container } = recipe;
+  if (parts && parts.length > 1) throw new Error('Joining parts needs FFmpeg');
   const codec = await pickCodec(container, size);
   if (!codec) throw new ExportError('Your browser can’t encode this format at this size.');
 
@@ -53,7 +54,7 @@ export const exportWithWebCodecs: RunExport = async ({ clip, recipe, destination
       // Copying compressed video can only start on a key frame; encoding makes the trim exact.
       forceTranscode: true,
     },
-    trim: trim ?? undefined,
+    trim: parts?.[0],
     showWarnings: false,
   });
   signal.throwIfAborted();

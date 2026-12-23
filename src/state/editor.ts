@@ -12,10 +12,11 @@ import {
 } from '../core/geometry';
 import { ratioValue, rotateRatio, type RatioKey } from '../core/ratios';
 import { outputSize, rotateResize, type Resize } from '../core/resize';
+import { addPart, mergeTouching, partLimits, replaceParts, splitPart, type Parts } from '../core/parts';
 import { moveTrimEdge, type Trim } from '../core/time';
 import { Store } from './store';
 
-export type SourceInfo = Size & { squarePixels: boolean; duration: number; frameRate: number };
+export type SourceInfo = Size & { squarePixels: boolean; hasAudio: boolean; duration: number; frameRate: number };
 
 export type Edit = {
   orientation: Orientation;
@@ -23,7 +24,10 @@ export type Edit = {
   crop: Rect;
   ratio: RatioKey;
   resize: Resize;
-  trim: Trim;
+  /** What to keep, in source order. */
+  parts: Parts;
+  /** Index of the part being edited. */
+  selected: number;
   /** null keeps the source frame rate. */
   frameRate: number | null;
   container: Container;
@@ -37,7 +41,8 @@ function untouched(source: SourceInfo): Edit {
     crop: { x: 0, y: 0, width: source.width, height: source.height },
     ratio: 'free',
     resize: { mode: 'crop' },
-    trim: { start: 0, end: source.duration },
+    parts: [{ start: 0, end: source.duration }],
+    selected: 0,
     frameRate: null,
     container: 'mp4',
   };
@@ -62,8 +67,21 @@ export class Editor extends Store<Edit> {
     return outputSize(this.state.crop, this.state.resize);
   }
 
-  get trimmed(): boolean {
-    return this.state.trim.start > 0 || this.state.trim.end < this.source.duration;
+  /** The selected part. */
+  get trim(): Trim {
+    return this.state.parts[this.state.selected]!;
+  }
+
+  /** How far the selected part can stretch. */
+  get trimLimits(): Trim {
+    return partLimits(this.state.parts, this.state.selected, this.source.duration);
+  }
+
+  /** The parts to export, or null when nothing has been removed. */
+  get kept(): Trim[] | null {
+    const parts = mergeTouching(this.state.parts);
+    const whole = parts.length === 1 && parts[0]!.start <= 0 && parts[0]!.end >= this.source.duration;
+    return whole ? null : parts;
   }
 
   reorient(change: OrientationChange) {
@@ -87,18 +105,52 @@ export class Editor extends Store<Edit> {
   }
 
   setTrim(edge: keyof Trim, time: number) {
-    this.update({ trim: moveTrimEdge(this.state.trim, edge, time, this.source.duration) });
+    const { parts, selected } = this.state;
+    this.update({ parts: replaceParts(parts, selected, 1, moveTrimEdge(this.trim, edge, time, this.trimLimits)) });
+  }
+
+  selectPart(index: number) {
+    if (index !== this.state.selected && this.state.parts[index]) this.update({ selected: index });
+  }
+
+  canSplit(time: number): boolean {
+    return splitPart(this.state.parts, time) !== null;
+  }
+
+  /** Cuts the part at `time` in two and selects the later piece. */
+  split(time: number) {
+    this.#replaceParts(splitPart(this.state.parts, time), time);
+  }
+
+  canAdd(time: number): boolean {
+    return addPart(this.state.parts, time, this.source.duration) !== null;
+  }
+
+  /** Brings back removed footage from `time` on, as a new part. */
+  add(time: number) {
+    this.#replaceParts(addPart(this.state.parts, time, this.source.duration), time);
+  }
+
+  /** Removes the selected part, unless it is the only one. */
+  removePart() {
+    const { parts, selected } = this.state;
+    if (parts.length < 2) return;
+    this.update({ parts: replaceParts(parts, selected, 1), selected: Math.min(selected, parts.length - 2) });
+  }
+
+  #replaceParts(parts: Trim[] | null, startingAt: number) {
+    if (parts) this.update({ parts, selected: parts.findIndex(({ start }) => start === startingAt) });
   }
 
   /** The whole edit in the form both exporters and the FFmpeg command work from. */
   get recipe(): Recipe {
-    const { orientation, crop, trim, frameRate, container } = this.state;
+    const { orientation, crop, frameRate, container } = this.state;
     return {
       source: this.source,
       orientation,
       crop,
       output: this.output,
-      trim: this.trimmed ? trim : null,
+      parts: this.kept,
       frameRate,
       container,
     };

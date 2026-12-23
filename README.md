@@ -1,6 +1,6 @@
 # Video Cropper
 
-Crop, trim, rotate, flip, resize and change the frame rate of a video in the browser. Nothing is uploaded.
+Crop, trim, cut out and join parts, rotate, flip, resize and change the frame rate of a video in the browser. Nothing is uploaded.
 
 ## Run it
 
@@ -43,7 +43,7 @@ The two FFmpeg engines are about 33 MB each, and a browser downloads one only if
 2. **FFmpeg with threads**, on the CPU through WebAssembly, up to 8 threads.
 3. **FFmpeg with one thread**, where threads aren't available.
 
-The choice is made for each export, so a browser that gains WebCodecs starts using it by itself. WebM uses VP8 rather than VP9 in the FFmpeg fallback, because it encodes faster.
+Joining several parts always uses FFmpeg. Otherwise the choice is made for each export, so a browser that gains WebCodecs starts using it by itself. WebM uses VP8 rather than VP9 in the FFmpeg fallback, because it encodes faster.
 
 The FFmpeg command shown in the app comes from the same code as the fallback (`src/core/ffmpeg-command.ts`), but with slower, higher-quality settings.
 
@@ -53,7 +53,10 @@ The FFmpeg command shown in the app comes from the same code as the fallback (`s
 | --- | --- |
 | Space | Play or pause |
 | Left / Right | Step one frame (Shift: ten) |
-| I / O | Start / end the clip at the playhead |
+| I / O | Start / end the selected part at the playhead |
+| S | Split the part at the playhead |
+| A | Add a part at the playhead, where footage was removed |
+| Delete | Remove the selected part |
 | Arrows, with the crop box focused | Move the crop by 1 px (Shift: 10 px) |
 
 ## Structure
@@ -61,7 +64,7 @@ The FFmpeg command shown in the app comes from the same code as the fallback (`s
 ```
 index.html          Markup
 src/main.ts         Opens a file and wires a session together
-src/core/           Pure logic: geometry, ratios, sizing, time
+src/core/           Pure logic: geometry, ratios, sizing, time, parts
 src/state/          Observable store and the Editor, which holds every edit
 src/media/          Opening files, filmstrip stills, saving
 src/media/export/   Export engines and the choice between them
@@ -75,6 +78,7 @@ Edits are always applied in the same order: rotate, mirror, crop, resize. The cr
 ## Limits
 
 - The preview uses the browser's video player, so the browser must be able to play the file.
+- Parts are joined in the order they appear in the video.
 - The FFmpeg fallback holds the finished file in memory, and is best for short clips, above all on phones.
 - Every export re-encodes the video, so trims are exact but there is a small quality loss.
 - Output dimensions are rounded to even numbers, which video codecs require.

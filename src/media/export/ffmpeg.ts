@@ -4,6 +4,7 @@ import singleWasm from '@ffmpeg/core/wasm?url';
 import threadedCore from '@ffmpeg/core-mt?url';
 import threadedWasm from '@ffmpeg/core-mt/wasm?url';
 import { ffmpegArgs } from '../../core/ffmpeg-command';
+import { totalLength } from '../../core/parts';
 import { threadCount } from './threads';
 import { ExportError, type RunExport } from './types';
 
@@ -20,8 +21,7 @@ export const exportWithFfmpeg: RunExport = async ({ clip, recipe, destination, s
     log.push(message);
     if (log.length > 40) log.shift();
   });
-  const { trim } = recipe;
-  const length = trim ? trim.end - trim.start : clip.info.duration;
+  const length = recipe.parts ? totalLength(recipe.parts) : clip.info.duration;
   // "time" is how much output has been written, in microseconds.
   ffmpeg.on('progress', ({ time }) => onProgress(Math.min(Math.max(time / 1e6 / length, 0), 1) || 0));
 
