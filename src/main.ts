@@ -156,3 +156,8 @@ function mountTitle(clips: ReadonlyMap<SourceInfo, Clip>, editor: Editor) {
 }
 
 mountFilePicker(open, (files) => addToSession(files));
+
+// Only in builds, as it would get in the way of the development server.
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  navigator.serviceWorker.register('./service-worker.js').catch((error) => console.warn('Offline use is unavailable', error));
+}

@@ -1,4 +1,6 @@
-import { defineConfig } from 'vite';
+import { createHash } from 'node:crypto';
+import { readdirSync, readFileSync } from 'node:fs';
+import { defineConfig, type Plugin } from 'vite';
 
 // Lets the page share memory between threads, which multi-threaded FFmpeg needs.
 // public/_headers does the same on Netlify and Cloudflare; see the README for other hosts.
@@ -7,7 +9,41 @@ const headers = {
   'Cross-Origin-Embedder-Policy': 'require-corp',
 };
 
+/** Adds the service worker to the build, with a list of all files to save for offline use. */
+function offline(): Plugin {
+  return {
+    name: 'offline',
+    apply: 'build',
+    enforce: 'post',
+    generateBundle(_, bundle) {
+      const built = Object.keys(bundle).filter((file) => file !== 'index.html');
+      const engines = built.filter((file) => file.endsWith('.wasm'));
+      // Files for the host, such as _headers, aren't served.
+      const fixed = readdirSync('public').filter((file) => !file.startsWith('_'));
+      const app = ['./', ...fixed, ...built.filter((file) => !engines.includes(file))];
+
+      const source = readFileSync('src/service-worker.js', 'utf8');
+      const hash = createHash('sha256').update(source).update(JSON.stringify([app, engines]));
+      // The names of the other files change with their contents.
+      const page = bundle['index.html'];
+      if (page?.type !== 'asset') this.error('The page is missing from the build, so offline use would break.');
+      hash.update(page.source);
+      for (const file of fixed) hash.update(readFileSync(`public/${file}`));
+
+      this.emitFile({
+        type: 'asset',
+        fileName: 'service-worker.js',
+        source: source
+          .replace('__VERSION__', hash.digest('hex').slice(0, 12))
+          .replace('__APP__', JSON.stringify(app))
+          .replace('__ENGINES__', JSON.stringify(engines)),
+      });
+    },
+  };
+}
+
 export default defineConfig({
+  plugins: [offline()],
   // Relative asset paths, so the build works from any sub-folder of a host.
   base: './',
   // The media library is most of the main bundle and is needed straight away.

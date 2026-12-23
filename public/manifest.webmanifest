@@ -1,0 +1,11 @@
+{
+  "name": "Video Cropper",
+  "short_name": "Video Cropper",
+  "description": "Crop, trim and join videos on your own device. Nothing is uploaded.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#121315",
+  "theme_color": "#121315",
+  "icons": [{ "src": "./icon.svg", "sizes": "any", "type": "image/svg+xml" }]
+}

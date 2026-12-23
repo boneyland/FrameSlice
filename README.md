@@ -37,6 +37,14 @@ The dev and preview servers already do. `public/_headers` covers hosts that read
 
 The two FFmpeg engines are about 33 MB each, and a browser downloads one only if it needs it. Check your host's limit on file size: Cloudflare Pages, for one, caps files at 25 MB.
 
+## Offline use
+
+After one visit, the built app opens without a connection, and browsers that support it offer to install it. This needs HTTPS or localhost, and isn't part of the development server.
+
+The two FFmpeg engines are too large to save up front. Each is saved the first time it's used, so WebP animations, subtitles and anything else that needs FFmpeg only work offline after that. Browsers may clear saved files when space runs low.
+
+With a connection, the page itself always comes from the host, so a new version shows up on the next visit. `src/service-worker.js` does the saving, and `vite.config.ts` lists the files for it during the build.
+
 ## How exporting works
 
 1. **WebCodecs**, the browser's own codecs, whenever they can do the job. Fast, and often uses dedicated hardware.
@@ -111,6 +119,7 @@ Choose or drop several files to join them, or use **Add videos** once one is ope
 ```
 index.html          Markup
 src/main.ts         Opens a file and wires a session together
+src/service-worker.js  Saves the app for offline use
 src/core/           Pure logic: geometry, ratios, sizing, time, parts
 src/state/          Observable store and the Editor, which holds every edit
 src/media/          Opening files, filmstrip stills, saving
