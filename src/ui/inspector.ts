@@ -111,11 +111,11 @@ function mountFrameRate(editor: Editor, signal: AbortSignal) {
   const customField = byId('rate-custom-field');
   const input = byId<HTMLInputElement>('rate-custom');
   const note = byId('rate-note');
-  const source = editor.source.frameRate;
+  const original = new Option('', 'source');
   let custom = false;
 
   select.replaceChildren(
-    new Option(`Keep original (${Number(source.toFixed(2))} fps)`, 'source'),
+    original,
     ...FRAME_RATES.map((rate) => new Option(`${rate} fps`, String(rate))),
     new Option('Custom', 'custom'),
   );
@@ -124,7 +124,7 @@ function mountFrameRate(editor: Editor, signal: AbortSignal) {
     'change',
     () => {
       custom = select.value === 'custom';
-      const rate = custom ? Math.min(Math.round(source) || 30, MAX_FRAME_RATE) : Number(select.value);
+      const rate = custom ? Math.min(Math.round(editor.frameRate) || 30, MAX_FRAME_RATE) : Number(select.value);
       editor.update({ frameRate: select.value === 'source' ? null : rate });
       if (custom) input.select();
     },
@@ -137,14 +137,16 @@ function mountFrameRate(editor: Editor, signal: AbortSignal) {
     () => (input.value = String(editor.state.frameRate ?? '')),
   );
 
-  editor.subscribe(({ frameRate }) => {
+  editor.subscribe(({ files, frameRate }) => {
+    const rates = new Set(files.map((file) => Number(file.frameRate.toFixed(2))));
+    original.textContent = rates.size > 1 ? 'Keep originals' : `Keep original (${[...rates][0]} fps)`;
     if (frameRate === null) custom = false;
     // Undo can bring back a rate that isn't in the list.
     else if (!FRAME_RATES.includes(frameRate)) custom = true;
     select.value = custom ? 'custom' : frameRate === null ? 'source' : String(frameRate);
     customField.hidden = !custom;
     showValue(input, frameRate ?? '');
-    note.hidden = frameRate === null || frameRate <= source + 0.5;
+    note.hidden = frameRate === null || frameRate <= editor.frameRate + 0.5;
   });
 }
 

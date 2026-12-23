@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { ffmpegArgs, ffmpegCommand, quote, videoFilters, type Recipe } from '../src/core/ffmpeg-command';
+import { ffmpegArgs, ffmpegCommand, openInputs, quote, videoFilters, type Recipe } from '../src/core/ffmpeg-command';
 
 const plain: Recipe = {
-  source: { width: 1280, height: 720, squarePixels: true, hasAudio: true },
+  source: { width: 1280, height: 720 },
+  inputs: [{ width: 1280, height: 720, squarePixels: true, hasAudio: true, frameRate: 30 }],
   orientation: { rotation: 0, mirrored: false },
   crop: { x: 0, y: 0, width: 1280, height: 720 },
   output: { width: 1280, height: 720 },
@@ -36,10 +37,10 @@ describe('command', () => {
         orientation: { rotation: 90, mirrored: true },
         crop: { x: 60, y: 100, width: 400, height: 800 },
         output: { width: 360, height: 720 },
-        parts: [{ start: 1.5, end: 4 }],
+        parts: [{ file: 0, start: 1.5, end: 4 }],
         frameRate: 15,
       },
-      'my clip.mov',
+      ['my clip.mov'],
       'my clip-edited.mp4',
       'posix',
     );
@@ -50,20 +51,42 @@ describe('command', () => {
     );
   });
   it('joins parts, with or without sound', () => {
-    const parts = [{ start: 1, end: 2 }, { start: 5, end: 7.5 }];
-    expect(ffmpegCommand({ ...plain, parts, frameRate: 15 }, 'a.mov', 'b.mp4', 'posix')).toContain(
+    const parts = [{ file: 0, start: 1, end: 2 }, { file: 0, start: 5, end: 7.5 }];
+    expect(ffmpegCommand({ ...plain, parts, frameRate: 15 }, ['a.mov'], 'b.mp4', 'posix')).toContain(
       "ffmpeg -ss 1 -t 6.5 -i a.mov -filter_complex '[0:v:0]split=2[vin0][vin1];" +
         '[vin0]trim=0:1,setpts=PTS-0/TB[v0];[vin1]trim=4:6.5,setpts=PTS-4/TB[v1];' +
         '[0:a:0]asplit=2[ain0][ain1];[ain0]atrim=0:1,asetpts=PTS-0/TB[a0];[ain1]atrim=4:6.5,asetpts=PTS-4/TB[a1];' +
         "[v0][a0][v1][a1]concat=n=2:v=1:a=1[joined][a];[joined]fps=15[v]' -map '[v]' -map '[a]' -c:v",
     );
-    const silent = { ...plain, parts, source: { ...plain.source, hasAudio: false } };
-    expect(ffmpegCommand(silent, 'a.mov', 'b.mp4', 'posix')).toContain("[v0][v1]concat=n=2:v=1:a=0[v]' -map '[v]' -c:v");
+    const silent = { ...plain, parts, inputs: [{ ...plain.inputs[0]!, hasAudio: false }] };
+    expect(ffmpegCommand(silent, ['a.mov'], 'b.mp4', 'posix')).toContain("[v0][v1]concat=n=2:v=1:a=0[v]' -map '[v]' -c:v");
+  });
+  it('opens each part separately when they play out of order', () => {
+    const parts = [{ file: 0, start: 5, end: 7.5 }, { file: 0, start: 1, end: 2 }];
+    expect(ffmpegCommand({ ...plain, parts }, ['a.mov'], 'b.mp4', 'posix')).toContain(
+      "ffmpeg -ss 5 -t 2.5 -i a.mov -ss 1 -t 1 -i a.mov -filter_complex '[0:v:0][0:a:0][1:v:0][1:a:0]concat=n=2:v=1:a=1[v][a]' -map '[v]' -map '[a]'",
+    );
+  });
+  it('goes easy on threads when many inputs are open in WebAssembly', () => {
+    const parts = [{ file: 0, start: 5, end: 7 }, { file: 0, start: 1, end: 2 }];
+    const args = ffmpegArgs({ ...plain, parts }, ['in'], 'out', 'fast');
+    expect(args.slice(0, 7)).toEqual(['-threads', '1', '-ss', '5', '-t', '2', '-i']);
+    expect(openInputs({ ...plain, parts })).toBe(2);
+    expect(openInputs({ ...plain, parts: [parts[1]!, parts[0]!] })).toBe(1);
+  });
+  it('fits other files into the frame, and makes silence for those without sound', () => {
+    const second = { width: 640, height: 480, squarePixels: true, hasAudio: false, frameRate: 60 };
+    const parts = [{ file: 0, start: 0, end: 3 }, { file: 1, start: 1, end: 2 }];
+    expect(ffmpegCommand({ ...plain, inputs: [...plain.inputs, second], parts }, ['a.mov', 'c.webm'], 'b.mp4', 'posix')).toContain(
+      "ffmpeg -ss 0 -t 3 -i a.mov -ss 1 -t 1 -i c.webm -filter_complex '[0:v:0]setsar=1[v0];" +
+        '[1:v:0]scale=960:720,pad=1280:720:160:0,setsar=1[v1];anullsrc=r=48000:cl=stereo,atrim=0:1[a1];' +
+        "[v0][0:a:0][v1][a1]concat=n=2:v=1:a=1[joined][a];[joined]fps=60[v]'",
+    );
   });
   it('lowers the CRF as quality rises', () => {
     for (const container of ['mp4', 'webm'] as const) for (const effort of ['best', 'fast'] as const) {
       const crfs = (['low', 'medium', 'high', 'very-high'] as const).map((quality) => {
-        const args = ffmpegArgs({ ...plain, container, quality }, 'in', 'out', effort);
+        const args = ffmpegArgs({ ...plain, container, quality }, ['in'], 'out', effort);
         return Number(args[args.indexOf('-crf') + 1]);
       });
       expect(crfs).toEqual([...crfs].sort((a, b) => b - a));
@@ -74,6 +97,6 @@ describe('command', () => {
     expect(quote("it's $(x).mp4", 'posix')).toBe(`'it'\\''s $(x).mp4'`);
     expect(quote('a b.mp4', 'windows')).toBe('"a b.mp4"');
     expect(quote('$(x) it’s.mp4', 'windows')).toBe("'$(x) it’’s.mp4'");
-    expect(ffmpegCommand(plain, '-clip.mp4', 'a:b.mp4', 'posix')).toMatch(/-i \.\/-clip\.mp4 .* \.\/a:b\.mp4$/);
+    expect(ffmpegCommand(plain, ['-clip.mp4'], 'a:b.mp4', 'posix')).toMatch(/-i \.\/-clip\.mp4 .* \.\/a:b\.mp4$/);
   });
 });

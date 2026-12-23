@@ -9,11 +9,11 @@
     <script type="module" src="/src/main.ts"></script>
   </head>
   <body data-screen="start">
-    <input id="file" type="file" accept="video/*,.mkv" hidden />
+    <input id="file" type="file" accept="video/*,.mkv" multiple hidden />
 
     <main id="start-screen">
       <h1>Crop and trim a video</h1>
-      <p>Drop a file here. It’s edited in your browser and never uploaded.</p>
+      <p>Drop a file here, or several to join them. They’re edited in your browser and never uploaded.</p>
       <button id="open" class="primary" type="button">Choose a video</button>
       <p id="message" role="status"></p>
     </main>
@@ -23,8 +23,12 @@
         <div class="file">
           <strong id="file-name"></strong>
           <span id="file-info"></span>
+          <span id="add-status" role="status"></span>
         </div>
-        <button id="open-another" type="button">Open another</button>
+        <div class="open-buttons">
+          <button id="add-videos" type="button" title="Join more videos onto the end">Add videos</button>
+          <button id="open-another" type="button">Open another</button>
+        </div>
       </header>
 
       <main id="workspace">
@@ -46,7 +50,7 @@
         <div id="stage" data-view="edit">
           <div id="frame">
             <div class="clip">
-              <video id="video" playsinline preload="auto"></video>
+              <div id="videos"></div>
               <div id="crop-shade"></div>
             </div>
             <div id="crop-box" tabindex="0" role="group">
@@ -74,7 +78,6 @@
               <button id="split" type="button" title="Cut in two at the playhead (S)">Split</button>
               <button id="add-part" type="button" title="Keep another part, starting at the playhead (A)">Add part</button>
               <button id="remove-part" type="button" title="Remove the selected part (Delete)">Remove part</button>
-              <div id="part-list" role="group" aria-label="Selected part" hidden></div>
             </div>
             <span class="length">Length <b id="clip-length" class="number"></b></span>
           </div>
@@ -84,6 +87,14 @@
             <div id="playhead"></div>
             <div id="trim-start" class="trim-handle" role="slider" tabindex="0" aria-label="Start of part"></div>
             <div id="trim-end" class="trim-handle" role="slider" tabindex="0" aria-label="End of part"></div>
+          </div>
+          <div id="sequence" hidden>
+            <span id="sequence-label">Play order</span>
+            <div id="part-list" role="group" aria-labelledby="sequence-label"></div>
+            <div class="part-tools">
+              <button id="move-earlier" type="button" title="Play the selected part earlier ([)">Move earlier</button>
+              <button id="move-later" type="button" title="Play the selected part later (])">Move later</button>
+            </div>
           </div>
         </section>
       </main>

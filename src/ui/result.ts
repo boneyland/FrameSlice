@@ -1,3 +1,4 @@
+import { fitInside } from '../core/geometry';
 import { resultTime } from '../core/parts';
 import type { Editor } from '../state/editor';
 import { byId } from './dom';
@@ -19,13 +20,18 @@ export function mountResult(editor: Editor, player: Player) {
     canvas.width = Math.max(1, Math.round(output.width * shrink));
     canvas.height = Math.max(1, Math.round(output.height * shrink));
 
+    // Shows around files that don't fill the frame.
+    context.fillStyle = '#000';
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    const fitted = fitInside(player.file, source);
+
     // Reads bottom to top: turn the source, mirror it, move the crop to the origin, scale to size.
     context.scale(canvas.width / crop.width, canvas.height / crop.height);
     context.translate(-crop.x, -crop.y);
     context.translate(picture.width / 2, picture.height / 2);
     if (orientation.mirrored) context.scale(-1, 1);
     context.rotate((orientation.rotation * Math.PI) / 180);
-    context.drawImage(player.video, -source.width / 2, -source.height / 2, source.width, source.height);
+    context.drawImage(player.video, -fitted.width / 2, -fitted.height / 2, fitted.width, fitted.height);
   };
 
   player.onTick(() => {

@@ -1,18 +1,27 @@
 import { byId } from './dom';
 
-/** Lets the user choose a file with the buttons or by dropping it anywhere on the page. */
-export function mountFilePicker(onFile: (file: File) => void) {
+/**
+ * Lets the user choose files with the buttons or by dropping them anywhere on the page. With a video open, dropped files
+ * are added to it.
+ */
+export function mountFilePicker(onOpen: (files: File[]) => void, onAdd: (files: File[]) => void) {
   const input = byId<HTMLInputElement>('file');
-  for (const id of ['open', 'open-another']) byId(id).addEventListener('click', () => input.click());
+  let chosen = onOpen;
+  const choose = (then: typeof onOpen) => () => {
+    chosen = then;
+    input.click();
+  };
+  for (const id of ['open', 'open-another']) byId(id).addEventListener('click', choose(onOpen));
+  byId('add-videos').addEventListener('click', choose(onAdd));
   input.addEventListener('change', () => {
-    const file = input.files?.[0];
+    const files = [...(input.files ?? [])];
     input.value = '';
-    if (file) onFile(file);
+    if (files.length) chosen(files);
   });
 
   let depth = 0;
   const mark = () => document.body.classList.toggle('dropping', depth > 0);
-  const blocked = () => byId('open-another').inert;
+  const blocked = () => byId('add-videos').inert;
   addEventListener('dragenter', () => (depth++, mark()));
   addEventListener('dragleave', () => (depth--, mark()));
   addEventListener('dragover', (event) => event.preventDefault());
@@ -20,7 +29,9 @@ export function mountFilePicker(onFile: (file: File) => void) {
     event.preventDefault();
     depth = 0;
     mark();
-    const file = event.dataTransfer?.files[0];
-    if (file && !blocked()) onFile(file);
+    const files = [...(event.dataTransfer?.files ?? [])];
+    if (files.length === 0 || blocked()) return;
+    if (document.body.dataset.screen === 'editor') onAdd(files);
+    else onOpen(files);
   });
 }

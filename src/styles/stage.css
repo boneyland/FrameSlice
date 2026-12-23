@@ -48,11 +48,16 @@
   background: #000;
 }
 
-#video {
+#videos video {
   position: absolute;
   left: 50%;
   top: 50%;
   max-width: none;
+}
+
+/* Hidden, not removed, so they can get ready to play. */
+#videos video:not([data-active]) {
+  visibility: hidden;
 }
 
 #crop-shade {

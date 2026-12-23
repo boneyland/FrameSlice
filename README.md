@@ -1,6 +1,6 @@
 # Video Cropper
 
-Crop, trim, cut out and join parts, rotate, flip, resize and change the frame rate of a video in the browser. Nothing is uploaded.
+Crop, trim, cut out, reorder and join parts of one or more videos, and rotate, flip, resize and change the frame rate, in the browser. Nothing is uploaded.
 
 ## Run it
 
@@ -56,10 +56,19 @@ The FFmpeg command shown in the app comes from the same code as the fallback (`s
 | I / O | Start / end the selected part at the playhead |
 | S | Split the part at the playhead |
 | A | Add a part at the playhead, where footage was removed |
+| [ / ] | Play the selected part earlier / later |
 | Delete | Remove the selected part |
 | Ctrl+Z (Mac: Cmd+Z) | Undo |
 | Ctrl+Shift+Z or Ctrl+Y (Mac: Cmd+Shift+Z) | Redo |
 | Arrows, with the crop box focused | Move the crop by 1 px (Shift: 10 px) |
+
+## Joining and reordering
+
+Choose or drop several files to join them, or use **Add videos** once one is open. Dropping files on an open video adds them too. All the files lie end to end on the track. With more than one part, a **Play order** row appears below it: drag the parts there into the order you want.
+
+- The first file opened sets the frame size. Other files are fitted inside it, with black bars if their shape differs. The crop, turns and size apply to everything.
+- Files without sound are silent in the result.
+- Removing the last part of a file takes the file off the track. Undo brings it back.
 
 ## Structure
 
@@ -81,13 +90,14 @@ Edits are always applied in the same order: rotate, mirror, crop, resize. The cr
 
 ## Subtitles
 
-Exports contain picture and sound only. **Find subtitles** reads the text subtitles inside the video, with FFmpeg, and saves one track as an `.srt` file timed to match the cut. Most players load it by themselves when its name matches the video's.
+Exports contain picture and sound only. **Find subtitles** reads the text subtitles inside the videos, with FFmpeg, and saves one track as an `.srt` file timed to match the cut. Tracks in the same language are combined across files. Most players load it by themselves when its name matches the video's.
 
 ## Limits
 
 - Subtitles stored as pictures, as on DVDs and Blu-rays, can't be saved.
 - The preview uses the browser's video player, so the browser must be able to play the file.
-- Parts are joined in the order they appear in the video.
+- When files have different frame rates and none is chosen, the FFmpeg versions use the highest, while WebCodecs keeps each file's own.
+- The FFmpeg fallback uses one thread when it has to open more than 12 parts separately, as it does for several files or a changed order.
 - The FFmpeg fallback holds the finished file in memory, and is best for short clips, above all on phones.
 - Every export re-encodes the video, so trims are exact but there is a small quality loss.
 - Output dimensions are rounded to even numbers, which video codecs require.

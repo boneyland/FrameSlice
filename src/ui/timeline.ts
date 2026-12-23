@@ -1,30 +1,28 @@
 import { formatTime, parseTime, type Trim } from '../core/time';
-import { totalLength } from '../core/parts';
+import { fileOf, totalLength } from '../core/parts';
 import type { Clip } from '../media/clip';
 import { filmstrip } from '../media/filmstrip';
-import type { Editor } from '../state/editor';
+import type { Editor, SourceInfo } from '../state/editor';
 import { byId, onDrag, onKeyRelease, showValue } from './dom';
 import type { Player } from './player';
+import { mountSequence, STILLS } from './sequence';
 
-const STILLS = 14;
 const STILL_HEIGHT = 96;
 
-export function mountTimeline(clip: Clip, editor: Editor, player: Player, signal: AbortSignal) {
+export function mountTimeline(clips: ReadonlyMap<SourceInfo, Clip>, editor: Editor, player: Player, signal: AbortSignal) {
   const track = byId('track');
   const playhead = byId('playhead');
   const playButton = byId<HTMLButtonElement>('play');
   const clock = byId('clock');
   const length = byId('clip-length');
   const segments = byId('segments');
-  const partList = byId('part-list');
   const splitButton = byId<HTMLButtonElement>('split');
   const addButton = byId<HTMLButtonElement>('add-part');
   const removeButton = byId<HTMLButtonElement>('remove-part');
-  const { duration } = editor.source;
-  const percent = (time: number) => `${(Math.min(time, duration) / duration) * 100}%`;
+  const percent = (time: number) => `${(Math.min(time, editor.duration) / editor.duration) * 100}%`;
   const timeAt = (event: PointerEvent) => {
     const { left, width } = track.getBoundingClientRect();
-    return ((event.clientX - left) / width) * duration;
+    return ((event.clientX - left) / width) * editor.duration;
   };
 
   const edges = (['start', 'end'] as const).map((edge) => ({
@@ -36,18 +34,13 @@ export function mountTimeline(clip: Clip, editor: Editor, player: Player, signal
   const setEdge = (edge: keyof Trim, time: number) => {
     editor.setTrim(edge, time);
     player.pause();
-    player.seek(editor.trim[edge]);
+    player.seek(editor.trim[edge], fileOf(editor.spans, editor.trim));
   };
 
-  const selectPart = (index: number) => {
-    editor.selectPart(index);
-    player.pause();
-    player.seek(editor.trim.start);
-  };
-
-  /** Dims what is removed and outlines what is kept. */
+  /** Dims what is removed, and outlines what is kept, numbered in the order it plays. */
   const drawSegments = () => {
     const { parts, selected } = editor.state;
+    const { duration } = editor;
     const segment = (name: string, start: number, end: number) => {
       const element = document.createElement('div');
       element.className = name;
@@ -55,29 +48,15 @@ export function mountTimeline(clip: Clip, editor: Editor, player: Player, signal
       element.style.right = `calc(100% - ${percent(end)})`;
       return element;
     };
+    const onTrack = [...parts].sort((a, b) => a.start - b.start);
     segments.replaceChildren(
-      ...[...parts, { start: duration, end: duration }].map(({ start }, i) => segment('cut', parts[i - 1]?.end ?? 0, start)),
-      ...parts.map(({ start, end }, i) => segment(i === selected ? 'kept selected' : 'kept', start, end)),
+      ...[...onTrack, { start: duration, end: duration }].map(({ start }, i) => segment('cut', onTrack[i - 1]?.end ?? 0, start)),
+      ...parts.map(({ start, end }, i) => {
+        const kept = segment(i === selected ? 'kept selected' : 'kept', start, end);
+        if (parts.length > 1) kept.dataset.number = String(i + 1);
+        return kept;
+      }),
     );
-  };
-
-  const drawPartList = () => {
-    const { parts, selected } = editor.state;
-    partList.hidden = parts.length < 2;
-    // Only rebuilt when the count changes, so a focused button keeps its focus.
-    if (partList.childElementCount !== parts.length) {
-      partList.replaceChildren(
-        ...parts.map((_, i) => {
-          const button = document.createElement('button');
-          button.type = 'button';
-          button.textContent = String(i + 1);
-          button.setAttribute('aria-label', `Part ${i + 1}`);
-          button.addEventListener('click', () => selectPart(i), { signal });
-          return button;
-        }),
-      );
-    }
-    [...partList.children].forEach((button, i) => button.setAttribute('aria-pressed', String(i === selected)));
   };
 
   const updateButtons = () => {
@@ -86,11 +65,18 @@ export function mountTimeline(clip: Clip, editor: Editor, player: Player, signal
     removeButton.disabled = editor.state.parts.length < 2;
   };
 
+  const showTime = () => {
+    playhead.style.left = percent(player.time);
+    clock.textContent = formatTime(player.time);
+    updateButtons();
+    playButton.dataset.playing = String(player.playing);
+    playButton.setAttribute('aria-label', player.playing ? 'Pause' : 'Play');
+  };
+
   editor.subscribe(({ parts }) => {
     const { trim, trimLimits } = editor;
     drawSegments();
-    drawPartList();
-    updateButtons();
+    showTime();
     track.style.setProperty('--start', percent(trim.start));
     track.style.setProperty('--end', percent(trim.end));
     for (const { edge, handle, field } of edges) {
@@ -149,15 +135,7 @@ export function mountTimeline(clip: Clip, editor: Editor, player: Player, signal
   removeButton.addEventListener('click', () => editor.removePart(), { signal });
 
   playButton.addEventListener('click', () => player.toggle(), { signal });
-  const showTime = () => {
-    playhead.style.left = percent(player.time);
-    clock.textContent = formatTime(player.time);
-    updateButtons();
-    playButton.dataset.playing = String(player.playing);
-    playButton.setAttribute('aria-label', player.playing ? 'Pause' : 'Play');
-  };
   player.onTick(showTime);
-  showTime();
 
   document.addEventListener(
     'keydown',
@@ -172,6 +150,8 @@ export function mountTimeline(clip: Clip, editor: Editor, player: Player, signal
       else if (event.key === 'o') setEdge('end', player.time);
       else if (event.key === 's') editor.split(player.time);
       else if (event.key === 'a') editor.add(player.time);
+      else if (event.key === '[') editor.movePart(editor.state.selected - 1);
+      else if (event.key === ']') editor.movePart(editor.state.selected + 1);
       else if (event.key === 'Delete' || event.key === 'Backspace') editor.removePart();
       else return;
       event.preventDefault();
@@ -179,19 +159,55 @@ export function mountTimeline(clip: Clip, editor: Editor, player: Player, signal
     { signal },
   );
 
-  void drawFilmstrip(clip, signal);
+  const stills = new Map<SourceInfo, HTMLCanvasElement[]>();
+  const drawSequence = mountSequence(editor, player, stills, signal);
+  mountFilm(clips, editor, stills, drawSequence, signal);
 }
 
-async function drawFilmstrip(clip: Clip, signal: AbortSignal) {
+/** One strip of stills for each file, as wide as the file is long. `onStill` runs as each still becomes ready. */
+function mountFilm(
+  clips: ReadonlyMap<SourceInfo, Clip>,
+  editor: Editor,
+  stills: Map<SourceInfo, HTMLCanvasElement[]>,
+  onStill: () => void,
+  signal: AbortSignal,
+) {
   const film = byId('film');
-  film.replaceChildren();
-  try {
-    for await (const still of filmstrip(clip, STILLS, STILL_HEIGHT, signal)) {
-      if (signal.aborted) return;
-      film.append(still);
-    }
-  } catch (error) {
-    // The strip is decoration; trimming works without it.
-    if (!signal.aborted) console.warn('Could not draw the filmstrip', error);
-  }
+  const strips = new Map<SourceInfo, HTMLElement>();
+  let drawing = Promise.resolve();
+
+  const strip = (file: SourceInfo) => {
+    const known = strips.get(file);
+    if (known) return known;
+    const clip = clips.get(file)!;
+    const element = document.createElement('div');
+    element.className = 'strip';
+    // Shares below 1 in total wouldn't fill the track.
+    element.style.flexGrow = String(file.duration * 1000);
+    element.dataset.name = clip.file.name;
+    strips.set(file, element);
+    const ready: HTMLCanvasElement[] = [];
+    stills.set(file, ready);
+    // One file at a time, to go easy on memory.
+    drawing = drawing.then(async () => {
+      try {
+        for await (const still of filmstrip(clip, STILLS, STILL_HEIGHT, signal)) {
+          if (signal.aborted) return;
+          element.append(still);
+          ready.push(still);
+          onStill();
+        }
+      } catch (error) {
+        // The strip is decoration; trimming works without it.
+        if (!signal.aborted) console.warn('Could not draw the filmstrip', error);
+      }
+    });
+    return element;
+  };
+
+  editor.subscribe(({ files }, previous) => {
+    if (files === previous.files && film.contains(strips.get(files[0]!) ?? null)) return;
+    film.replaceChildren(...files.map(strip));
+    film.toggleAttribute('data-named', files.length > 1);
+  });
 }

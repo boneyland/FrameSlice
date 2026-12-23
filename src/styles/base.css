@@ -178,6 +178,12 @@ header {
   min-width: 0;
 }
 
+.open-buttons {
+  display: flex;
+  flex-shrink: 0;
+  gap: 8px;
+}
+
 .file strong {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -187,6 +193,14 @@ header {
 .file span {
   color: var(--muted);
   white-space: nowrap;
+}
+
+.file #add-status {
+  white-space: normal;
+}
+
+.file #add-status[data-tone='error'] {
+  color: var(--error);
 }
 
 #workspace {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatSrt, parseSrt, retimeCues, subtitleStreams } from '../src/core/subtitles';
+import { formatSrt, joinTracks, parseSrt, retimeCues, subtitleStreams } from '../src/core/subtitles';
 
 const srt = '1\n00:00:00,500 --> 00:00:02,000\nfirst\nline\n\n2\r\n01:02:03,004 --> 01:02:05,000\r\n<i>second</i>\n';
 
@@ -26,6 +26,20 @@ describe('retiming', () => {
     expect(at(6.5, 9)).toEqual([[2.5, 4]]);
     expect(at(4, 5)).toEqual([]);
     expect(at(8, 9)).toEqual([]);
+  });
+  it('follows the play order', () => {
+    const shuffled = [parts[1]!, parts[0]!];
+    const cues = [{ start: 1, end: 2, text: 'a' }, { start: 2.5, end: 7, text: 'b' }];
+    expect(retimeCues(cues, shuffled).map((cue) => [cue.start, cue.end, cue.text])).toEqual([[0, 1, 'b'], [2, 3, 'a'], [3.5, 4, 'b']]);
+  });
+  it('runs matching tracks through several files', () => {
+    const track = (language: string | null, text: string) => ({ language, title: null, cues: [{ start: 1, end: 2, text }] });
+    const joined = joinTracks([[track('eng', 'a'), track('eng', 'signs')], [], [track('fre', 'c'), track('eng', 'b')]], [0, 10, 20]);
+    expect(joined.map(({ language, cues }) => [language, ...cues.map(({ start, text }) => `${start} ${text}`)])).toEqual([
+      ['eng', '1 a', '21 b'],
+      ['eng', '1 signs'],
+      ['fre', '21 c'],
+    ]);
   });
   it('drops what would only flash past, unless it was that short to begin with', () => {
     expect(at(2.95, 5)).toEqual([]);

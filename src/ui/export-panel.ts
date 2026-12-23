@@ -1,20 +1,20 @@
-import type { Recipe } from '../core/ffmpeg-command';
+import { openInputs, type Recipe } from '../core/ffmpeg-command';
 import type { Clip } from '../media/clip';
 import { chooseDestination, type Destination } from '../media/destination';
 import { chooseEngine, ExportError, runnerFor, type Engine } from '../media/export';
-import type { Editor } from '../state/editor';
+import type { Editor, SourceInfo } from '../state/editor';
 import { byId } from './dom';
 import type { Player } from './player';
 
 const codecNames: Record<string, string> = { avc: 'H.264', hevc: 'H.265', vp9: 'VP9', vp8: 'VP8', av1: 'AV1' };
 
-export function mountExport(clip: Clip, editor: Editor, player: Player, signal: AbortSignal) {
+export function mountExport(clips: ReadonlyMap<SourceInfo, Clip>, editor: Editor, player: Player, signal: AbortSignal) {
   const start = byId<HTMLButtonElement>('export');
   const cancel = byId<HTMLButtonElement>('cancel');
   const progress = byId<HTMLProgressElement>('progress');
   const running = byId('export-running');
   const status = byId('export-status');
-  const locked = [byId('workspace'), byId('settings'), byId('open-another')];
+  const locked = [byId('workspace'), byId('settings'), byId('open-another'), byId('add-videos')];
   let current: AbortController | null = null;
 
   const say = (text: string, tone: 'info' | 'error' = 'info') => {
@@ -29,7 +29,7 @@ export function mountExport(clip: Clip, editor: Editor, player: Player, signal: 
   };
   say('');
   setRunning(false);
-  mountEngineNote(clip, editor, signal);
+  mountEngineNote(clips, editor, signal);
 
   const run = async () => {
     let destination: Destination | null = null;
@@ -37,18 +37,19 @@ export function mountExport(clip: Clip, editor: Editor, player: Player, signal: 
     start.disabled = true;
     try {
       const { recipe } = editor;
+      const used = editor.state.files.map((file) => clips.get(file)!);
       // First, because browsers only open a save dialog directly after a click.
-      destination = await chooseDestination(clip.file.name, recipe.container);
+      destination = await chooseDestination(used[0]!.file.name, recipe.container);
       if (!destination) return;
 
       current = job;
       player.pause();
       setRunning(true);
-      const engine = await chooseEngine(clip, recipe);
+      const engine = await chooseEngine(used, recipe);
       say(engine.kind === 'ffmpeg' ? 'Loading FFmpeg…' : 'Exporting…');
       const runExport = await runnerFor(engine, recipe);
       const warnings = await runExport({
-        clip,
+        clips: used,
         recipe,
         destination,
         signal: job.signal,
@@ -80,17 +81,18 @@ export function mountExport(clip: Clip, editor: Editor, player: Player, signal: 
 }
 
 /** Says so when the export will be slower, or less widely playable, than usual. */
-function mountEngineNote(clip: Clip, editor: Editor, signal: AbortSignal) {
+function mountEngineNote(clips: ReadonlyMap<SourceInfo, Clip>, editor: Editor, signal: AbortSignal) {
   const note = byId('engine-note');
   let shown = '';
 
-  editor.subscribe(async () => {
+  editor.subscribe(async ({ files }) => {
+    const used = files.map((file) => clips.get(file)!);
     const { recipe } = editor;
     const { container, output, quality } = recipe;
-    const key = `${container} ${output.width}x${output.height} ${quality}`;
+    const key = `${container} ${output.width}x${output.height} ${quality} ${used.every(({ decodable }) => decodable)} ${openInputs(recipe)}`;
     if (key === shown) return;
     shown = key;
-    const engine = await chooseEngine(clip, recipe);
+    const engine = await chooseEngine(used, recipe);
     if (signal.aborted || key !== shown) return;
     note.textContent = describe(engine, recipe);
     note.hidden = !note.textContent;

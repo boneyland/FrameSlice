@@ -1,50 +1,85 @@
 import { clamp } from '../core/geometry';
-import { playableTime } from '../core/parts';
-import type { Editor } from '../state/editor';
+import { fileAt, fileOf, playFrom } from '../core/parts';
+import type { Editor, SourceInfo } from '../state/editor';
 
-/** Plays the clip, skipping what was removed and looping at the end. */
+/** Closer than this, in seconds, two moments count as the same. */
+const NEAR = 0.01;
+
+/**
+ * Plays the parts in order and loops at the end. Each file has a video element of its own, and only the one being
+ * played is shown. Times are on the track, where the files lie end to end.
+ */
 export class Player {
   #tickers = new Set<() => void>();
+  #videos = new Map<SourceInfo, HTMLVideoElement>();
+  #file: SourceInfo;
   #frame = 0;
+  #playing = false;
+  /** The part being played. -1 when that has to be worked out from the time. */
+  #part = -1;
 
   constructor(
-    readonly video: HTMLVideoElement,
     readonly editor: Editor,
-    signal: AbortSignal,
+    video: HTMLVideoElement,
+    readonly signal: AbortSignal,
   ) {
-    const tick = () => {
-      this.#frame = 0;
-      const time = video.currentTime;
-      const next = video.ended ? editor.state.parts[0]!.start : playableTime(editor.state.parts, time);
-      // Browsers may land a hair before the time asked for, which mustn't cause another seek.
-      if (!video.paused && !video.seeking && Math.abs(next - time) > 0.01) video.currentTime = next;
-      this.#notify();
-      if (!video.paused) this.#frame = requestAnimationFrame(tick);
-    };
-    video.addEventListener('play', () => (this.#frame ||= requestAnimationFrame(tick)), { signal });
-    video.addEventListener(
-      'ended',
-      () => {
-        video.currentTime = editor.state.parts[0]!.start;
-        void video.play();
-      },
-      { signal },
-    );
-    for (const type of ['pause', 'seeked', 'seeking', 'loadeddata']) {
-      video.addEventListener(type, () => this.#notify(), { signal });
-    }
+    this.#file = editor.source;
+    this.addVideo(editor.source, video);
+    video.toggleAttribute('data-active', true);
     signal.addEventListener('abort', () => {
       cancelAnimationFrame(this.#frame);
       this.#tickers.clear();
     });
+    editor.subscribe((state, previous) => {
+      if (state.parts !== previous.parts) this.#part = -1;
+      // Undo or removal can take away the file being shown.
+      if (!state.files.includes(this.#file)) {
+        this.pause();
+        this.seek(editor.trim.start);
+      }
+    });
   }
 
-  get time() {
-    return this.video.currentTime;
+  addVideo(file: SourceInfo, video: HTMLVideoElement) {
+    const { signal } = this;
+    this.#videos.set(file, video);
+    video.addEventListener('ended', () => video === this.video && this.#playing && this.#advance(), { signal });
+    for (const type of ['play', 'pause', 'seeked', 'seeking', 'loadeddata']) {
+      video.addEventListener(
+        type,
+        () => {
+          if (video !== this.video) return;
+          // Something else, such as a media key, can pause it too.
+          if (type === 'pause' && video.paused && !video.ended) this.#playing = false;
+          this.#notify();
+        },
+        { signal },
+      );
+    }
   }
 
-  get playing() {
-    return !this.video.paused;
+  /** The video being shown. */
+  get video(): HTMLVideoElement {
+    return this.#videos.get(this.#file)!;
+  }
+
+  /** The file being shown. */
+  get file(): SourceInfo {
+    return this.#file;
+  }
+
+  /** Every file's video, including files taken off the track. */
+  get videos(): ReadonlyMap<SourceInfo, HTMLVideoElement> {
+    return this.#videos;
+  }
+
+  get time(): number {
+    const { state, spans } = this.editor;
+    return (spans[state.files.indexOf(this.#file)]?.start ?? 0) + this.video.currentTime;
+  }
+
+  get playing(): boolean {
+    return this.#playing;
   }
 
   /** Runs whenever the shown frame or the play state may have changed. */
@@ -53,26 +88,96 @@ export class Player {
   }
 
   toggle() {
-    if (this.playing) return this.video.pause();
-    const { parts } = this.editor.state;
-    // From the very end of a part, go straight on to the next.
-    const next = playableTime(parts, this.time + 0.05);
-    if (Math.abs(next - this.time) > 0.051) this.video.currentTime = next;
-    // Rejects harmlessly if paused again before playback begins.
-    this.video.play().catch(() => {});
+    if (this.#playing) return this.pause();
+    this.#playing = true;
+    this.#resume();
+    this.#frame ||= requestAnimationFrame(this.#tick);
   }
 
   pause() {
+    this.#playing = false;
     this.video.pause();
   }
 
-  seek(time: number) {
-    this.video.currentTime = clamp(time, 0, this.editor.source.duration);
+  /** Give the file when `time` could be the end of one or the start of the next. */
+  seek(time: number, file?: number) {
+    const { spans, duration } = this.editor;
+    const target = clamp(time, 0, duration);
+    this.#part = -1;
+    this.#show(target, file ?? fileAt(spans, target));
   }
 
   step(frames: number) {
     this.pause();
-    this.seek(this.time + frames / (this.editor.source.frameRate || 30));
+    this.seek(this.time + frames / (this.#file.frameRate || 30));
+  }
+
+  #tick = () => {
+    this.#frame = 0;
+    if (!this.#playing) return;
+    const { video, time } = this;
+    if (!video.seeking && !video.ended) {
+      const part = this.editor.state.parts[this.#part];
+      // Browsers may land a hair before the time asked for, which mustn't cause another seek.
+      if (!part || time < part.start - NEAR) this.#resume();
+      else if (time >= part.end) this.#advance();
+    }
+    this.#notify();
+    this.#frame = requestAnimationFrame(this.#tick);
+  };
+
+  /** Plays on from wherever the playhead is. */
+  #resume() {
+    const { index, time } = playFrom(this.editor.state.parts, this.time);
+    this.#enter(index, time);
+  }
+
+  /** Goes from the end of one part to the next. */
+  #advance() {
+    const { parts } = this.editor.state;
+    const ending = parts[this.#part];
+    if (!ending) return this.#resume();
+    const index = (this.#part + 1) % parts.length;
+    const { spans } = this.editor;
+    const next = parts[index]!;
+    // Footage that simply runs on needs no seek.
+    const runsOn = fileOf(spans, next) === fileOf(spans, ending) && Math.abs(next.start - ending.end) < 0.001;
+    this.#enter(index, runsOn && !this.video.ended ? this.time : next.start);
+  }
+
+  #enter(index: number, time: number) {
+    const { state, spans } = this.editor;
+    this.#part = index;
+    this.#show(time, fileOf(spans, state.parts[index]!));
+    const { video } = this;
+    // Rejects harmlessly if paused again before playback begins.
+    video.play().catch(() => {
+      if (video === this.video && video.paused) this.#playing = false;
+      this.#notify();
+    });
+
+    // Gets the next file ready, so that it can start without a wait.
+    const next = state.parts[(index + 1) % state.parts.length]!;
+    const file = fileOf(spans, next);
+    const waiting = this.#videos.get(state.files[file]!)!;
+    const start = next.start - spans[file]!.start;
+    if (waiting !== video && Math.abs(waiting.currentTime - start) > NEAR) waiting.currentTime = start;
+  }
+
+  #show(time: number, index: number) {
+    const file = this.editor.state.files[index]!;
+    const target = Math.max(0, time - this.editor.spans[index]!.start);
+    const switching = file !== this.#file;
+    if (switching) {
+      const old = this.video;
+      this.#file = file;
+      old.pause();
+      old.toggleAttribute('data-active', false);
+      this.video.toggleAttribute('data-active', true);
+    }
+    const { video } = this;
+    if (Math.abs(video.currentTime - target) > (switching ? NEAR : 0.0005)) video.currentTime = target;
+    if (switching) this.#notify();
   }
 
   #notify() {

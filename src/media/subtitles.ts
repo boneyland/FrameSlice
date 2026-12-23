@@ -1,5 +1,5 @@
 import { parseSrt, subtitleStreams, type Cue, type SubtitleStream } from '../core/subtitles';
-import { loadFfmpeg, mountInput } from './export/ffmpeg';
+import { loadFfmpeg, mountInputs } from './export/ffmpeg';
 import { ExportError } from './export/types';
 
 export type SubtitleTrack = SubtitleStream & { cues: Cue[] };
@@ -16,7 +16,7 @@ export async function readSubtitles(file: File, signal: AbortSignal): Promise<{ 
   ffmpeg.on('log', ({ message }) => listening && log.push(message));
   try {
     signal.throwIfAborted();
-    const input = await mountInput(ffmpeg, file);
+    const [input] = (await mountInputs(ffmpeg, [file])) as [string];
     // With no output this only describes the file, and always "fails".
     await ffmpeg.exec(['-hide_banner', '-i', input]);
     listening = false;

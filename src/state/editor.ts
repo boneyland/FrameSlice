@@ -12,19 +12,35 @@ import {
 } from '../core/geometry';
 import { ratioValue, rotateRatio, type RatioKey } from '../core/ratios';
 import { outputSize, rotateResize, type Resize } from '../core/resize';
-import { addPart, mergeTouching, partLimits, replaceParts, splitPart, type Parts } from '../core/parts';
+import {
+  addPart,
+  fileAt,
+  fileOf,
+  fileSpans,
+  fromCuts,
+  mergeTouching,
+  movePart,
+  partLimits,
+  replaceParts,
+  splitPart,
+  toCuts,
+  type Cut,
+  type Parts,
+} from '../core/parts';
 import { moveTrimEdge, type Trim } from '../core/time';
 import { Store } from './store';
 
 export type SourceInfo = Size & { squarePixels: boolean; hasAudio: boolean; duration: number; frameRate: number };
 
 export type Edit = {
+  /** The files on the track, end to end. Each has at least one part. */
+  files: readonly SourceInfo[];
   orientation: Orientation;
   /** In pixels of the picture as shown, after rotation and flipping. */
   crop: Rect;
   ratio: RatioKey;
   resize: Resize;
-  /** What to keep, in source order. */
+  /** What to keep, in the order it plays. */
   parts: Parts;
   /** Index of the part being edited. */
   selected: number;
@@ -36,13 +52,14 @@ export type Edit = {
 
 export const MAX_FRAME_RATE = 120;
 
-function untouched(source: SourceInfo): Edit {
+function untouched(source: SourceInfo, files: readonly SourceInfo[]): Edit {
   return {
+    files,
     orientation: { rotation: 0, mirrored: false },
     crop: { x: 0, y: 0, width: source.width, height: source.height },
     ratio: 'free',
     resize: { mode: 'crop' },
-    parts: [{ start: 0, end: source.duration }],
+    parts: fileSpans(files),
     selected: 0,
     frameRate: null,
     container: 'mp4',
@@ -52,20 +69,21 @@ function untouched(source: SourceInfo): Edit {
 
 /** Whether two states hold the same edits. Selecting a part, the file format and quality don't count as edits. */
 function sameEdits(a: Edit, b: Edit): boolean {
-  const edits = ({ orientation, crop, ratio, resize, parts, frameRate }: Edit) =>
-    JSON.stringify([orientation, crop, ratio, resize, parts, frameRate]);
+  const edits = ({ files, orientation, crop, ratio, resize, parts, frameRate }: Edit) =>
+    JSON.stringify([files, orientation, crop, ratio, resize, parts, frameRate]);
   return edits(a) === edits(b);
 }
 
-/** All edits to one clip, and the rules that keep them consistent with each other. */
+/** All edits to the open files, and the rules that keep them consistent with each other. */
 export class Editor extends Store<Edit> {
   #past: Edit[] = [];
   #future: Edit[] = [];
   /** The state before the step in progress, such as a drag. */
   #stepStart: Edit | null = null;
 
+  /** The first file sets the frame that is turned and cropped. Other files are fitted inside it. */
   constructor(readonly source: SourceInfo) {
-    super(untouched(source));
+    super(untouched(source, [source]));
   }
 
   override update(patch: Partial<Edit>) {
@@ -132,6 +150,21 @@ export class Editor extends Store<Edit> {
     return outputSize(this.state.crop, this.state.resize);
   }
 
+  /** Where each file lies on the track. */
+  get spans(): Trim[] {
+    return fileSpans(this.state.files);
+  }
+
+  /** Length of the track: all the footage, kept or not. */
+  get duration(): number {
+    return this.spans.at(-1)!.end;
+  }
+
+  /** The highest frame rate among the files. */
+  get frameRate(): number {
+    return Math.max(...this.state.files.map(({ frameRate }) => frameRate));
+  }
+
   /** The selected part. */
   get trim(): Trim {
     return this.state.parts[this.state.selected]!;
@@ -139,13 +172,13 @@ export class Editor extends Store<Edit> {
 
   /** How far the selected part can stretch. */
   get trimLimits(): Trim {
-    return partLimits(this.state.parts, this.state.selected, this.source.duration);
+    return partLimits(this.state.parts, this.state.selected, this.spans[fileOf(this.spans, this.trim)]!);
   }
 
-  /** The parts to export, or null when nothing has been removed. */
-  get kept(): Trim[] | null {
-    const parts = mergeTouching(this.state.parts);
-    const whole = parts.length === 1 && parts[0]!.start <= 0 && parts[0]!.end >= this.source.duration;
+  /** The parts to export, or null for the whole of a single file. */
+  get kept(): Cut[] | null {
+    const parts = mergeTouching(toCuts(this.state.parts, this.spans));
+    const whole = this.state.files.length === 1 && parts.length === 1 && parts[0]!.start <= 0 && parts[0]!.end > this.duration - 0.001;
     return whole ? null : parts;
   }
 
@@ -169,6 +202,14 @@ export class Editor extends Store<Edit> {
     this.update({ ratio, crop: value === null ? this.state.crop : fitRatio(this.state.crop, this.picture, value) });
   }
 
+  /** Puts files at the end of the track, to play last, and selects the first of them. */
+  addFiles(added: SourceInfo[]) {
+    if (added.length === 0) return;
+    const files = [...this.state.files, ...added];
+    const parts = [...this.state.parts, ...fileSpans(files).slice(-added.length)];
+    this.update({ files, parts, selected: this.state.parts.length });
+  }
+
   setTrim(edge: keyof Trim, time: number) {
     const { parts, selected } = this.state;
     this.update({ parts: replaceParts(parts, selected, 1, moveTrimEdge(this.trim, edge, time, this.trimLimits)) });
@@ -188,19 +229,39 @@ export class Editor extends Store<Edit> {
   }
 
   canAdd(time: number): boolean {
-    return addPart(this.state.parts, time, this.source.duration) !== null;
+    return this.#withPartAt(time) !== null;
   }
 
   /** Brings back removed footage from `time` on, as a new part. */
   add(time: number) {
-    this.#replaceParts(addPart(this.state.parts, time, this.source.duration), time);
+    this.#replaceParts(this.#withPartAt(time), time);
   }
 
-  /** Removes the selected part, unless it is the only one. */
-  removePart() {
+  #withPartAt(time: number): Trim[] | null {
+    return addPart(this.state.parts, time, this.spans[fileAt(this.spans, time)]!);
+  }
+
+  /** Changes when the selected part plays. */
+  movePart(to: number) {
     const { parts, selected } = this.state;
+    if (to === selected || !parts[to]) return;
+    this.update({ parts: movePart(parts, selected, to), selected: to });
+  }
+
+  /** Removes the selected part, unless it is the only one. A file leaves the track with the last of its parts. */
+  removePart() {
+    const { files, parts, selected } = this.state;
     if (parts.length < 2) return;
-    this.update({ parts: replaceParts(parts, selected, 1), selected: Math.min(selected, parts.length - 2) });
+    const cuts = toCuts(parts, this.spans);
+    const [{ file }] = cuts.splice(selected, 1) as [Cut];
+    const next = Math.min(selected, cuts.length - 1);
+    if (cuts.some((cut) => cut.file === file)) {
+      this.update({ parts: replaceParts(parts, selected, 1), selected: next });
+      return;
+    }
+    const left = files.filter((_, i) => i !== file);
+    const moved = cuts.map((cut) => ({ ...cut, file: cut.file > file ? cut.file - 1 : cut.file }));
+    this.update({ files: left, parts: fromCuts(moved, fileSpans(left)), selected: next });
   }
 
   #replaceParts(parts: Trim[] | null, startingAt: number) {
@@ -211,7 +272,8 @@ export class Editor extends Store<Edit> {
   get recipe(): Recipe {
     const { orientation, crop, frameRate, container, quality } = this.state;
     return {
-      source: this.source,
+      source: { width: this.source.width, height: this.source.height },
+      inputs: this.state.files,
       orientation,
       crop,
       output: this.output,
@@ -222,9 +284,9 @@ export class Editor extends Store<Edit> {
     };
   }
 
-  /** Undoes every edit. The file format and quality aren't edits, so they stay. */
+  /** Undoes every edit, but keeps the files. The file format and quality aren't edits, so they stay. */
   reset() {
-    const { container, quality } = this.state;
-    this.update({ ...untouched(this.source), container, quality });
+    const { files, container, quality } = this.state;
+    this.update({ ...untouched(this.source, files), container, quality });
   }
 }

@@ -1,6 +1,6 @@
 import { AudioSample, VideoSample } from 'mediabunny';
 import { describe, expect, it } from 'vitest';
-import { joinedAudio, joinedVideo } from '../src/media/export/retime';
+import { convertedAudio, joinedAudio, joinedVideo } from '../src/media/export/retime';
 
 const RATE = 1000;
 
@@ -29,7 +29,7 @@ async function heard(samples: AsyncIterable<AudioSample>): Promise<number[]> {
 }
 
 const like = { format: 's16', sampleRate: RATE, numberOfChannels: 1 } as const;
-const parts = [{ start: 0.1, end: 0.35 }, { start: 1, end: 1.5 }];
+const parts = [{ file: 0, start: 0.1, end: 0.35 }, { file: 0, start: 1, end: 1.5 }];
 
 describe('joined sound', () => {
   it('cuts to the sample', async () => {
@@ -45,10 +45,50 @@ describe('joined sound', () => {
     expect([early[99], early[100], early.length]).toEqual([200, 0, 750]);
   });
   it('does not drift when timestamps are rounded', async () => {
-    const many = Array.from({ length: 40 }, (_, i) => ({ start: i * 0.2 + 0.03, end: i * 0.2 + 0.13 }));
+    const many = Array.from({ length: 40 }, (_, i) => ({ file: 0, start: i * 0.2 + 0.03, end: i * 0.2 + 0.13 }));
     const result = await heard(joinedAudio(sound(0, 9, 0.001), many, like));
     expect(result).toHaveLength(4000);
     result.forEach((value, i) => value && expect(Math.abs(value - 1 - (Math.floor(i / 100) * 200 + 30 + (i % 100)))).toBeLessThanOrEqual(3));
+  });
+});
+
+describe('converted sound', () => {
+  const RISE = 1 / 8000;
+  /** A steadily rising mono signal, which straight lines should reproduce exactly. */
+  async function* ramp(rate: number, blocks: number, gapAfter = Infinity) {
+    for (let block = 0; block < blocks; block++) {
+      const data = Float32Array.from({ length: 100 }, (_, i) => (block * 100 + i) * RISE);
+      const timestamp = (block * 100) / rate + (block >= gapAfter ? 1 : 0);
+      yield new AudioSample({ data, format: 'f32', sampleRate: rate, numberOfChannels: 1, timestamp });
+    }
+  }
+  const read = async (samples: AsyncIterable<AudioSample>) => {
+    const values: number[] = [];
+    const times: number[] = [];
+    for await (const sample of samples) {
+      expect([sample.sampleRate, sample.numberOfChannels]).toEqual([48000, 2]);
+      const data = new Float32Array(sample.numberOfFrames * 2);
+      sample.copyTo(data, { planeIndex: 0, format: 'f32' });
+      for (let i = 0; i < data.length; i += 2) {
+        expect(data[i]).toBe(data[i + 1]);
+        values.push(data[i]!);
+        times.push(sample.timestamp + i / 2 / 48000);
+      }
+      sample.close();
+    }
+    return { values, times };
+  };
+  it.each([44100, 48000, 96000])('has no seams from %i Hz', async (rate) => {
+    const { values, times } = await read(convertedAudio(ramp(rate, 20), 48000));
+    expect(values.length).toBe(Math.floor((1999 * 48000) / rate) + 1);
+    values.forEach((value, i) => {
+      expect(value).toBeCloseTo((i * rate * RISE) / 48000, 5);
+      expect(times[i]).toBeCloseTo(i / 48000, 6);
+    });
+  });
+  it('starts afresh after a gap', async () => {
+    const { times } = await read(convertedAudio(ramp(44100, 4, 2), 48000));
+    expect(times.some((time) => Math.abs(time - (1 + 200 / 44100)) < 1e-6)).toBe(true);
   });
 });
 
@@ -60,7 +100,7 @@ describe('joined picture', () => {
       }
     }
     const times: number[][] = [];
-    for await (const frame of joinedVideo(frames, [{ start: 0.15, end: 0.4 }, { start: 1, end: 1.2 }])) {
+    for await (const frame of joinedVideo(frames, [{ file: 0, start: 0.15, end: 0.4 }, { file: 0, start: 1, end: 1.2 }])) {
       times.push([frame.timestamp, frame.duration].map((time) => Number(time.toFixed(3))));
       frame.close();
     }

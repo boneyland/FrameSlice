@@ -1,8 +1,10 @@
 import { AudioSample, type VideoSample } from 'mediabunny';
-import type { Parts } from '../../core/parts';
+import type { Cut } from '../../core/parts';
 
-/** Decoded media between two moments of the source, including whatever straddles either end. */
-type Read<T> = (start: number, end: number) => AsyncIterable<T>;
+export type AudioShape = Pick<AudioSample, 'format' | 'sampleRate' | 'numberOfChannels'>;
+
+/** Decoded media between two moments of a file, including whatever straddles either end. */
+type Read<T> = (start: number, end: number, file: number) => AsyncIterable<T>;
 
 /** Too short to be a frame of its own; left over when a cut falls a rounding error away from a frame's edge. */
 const SLIVER = 0.0005;
@@ -10,10 +12,10 @@ const SLIVER = 0.0005;
 const JITTER = 0.02;
 
 /** The frames of each part, timed as they fall in the joined result. The caller closes them. */
-export async function* joinedVideo(read: Read<VideoSample>, parts: Parts): AsyncGenerator<VideoSample, void> {
+export async function* joinedVideo(read: Read<VideoSample>, parts: readonly Cut[]): AsyncGenerator<VideoSample, void> {
   let offset = 0;
   for (const part of parts) {
-    for await (const frame of read(part.start, part.end)) {
+    for await (const frame of read(part.start, part.end, part.file)) {
       const start = Math.max(frame.timestamp, part.start);
       const end = Math.min(frame.timestamp + frame.duration, part.end);
       if (start >= part.end || (frame.duration > 0 && end - start < SLIVER)) {
@@ -31,12 +33,13 @@ export async function* joinedVideo(read: Read<VideoSample>, parts: Parts): Async
 /**
  * The sound of each part, cut to the sample and timed as it falls in the joined result. Audio encoders ignore gaps,
  * which would pull later parts out of step with the picture, so missing sound is filled with silence. The caller
- * closes the samples. `like` is any sample from the same track.
+ * closes the samples. `like` describes the samples, which
+ * must all be alike.
  */
 export async function* joinedAudio(
   read: Read<AudioSample>,
-  parts: Parts,
-  like: Pick<AudioSample, 'format' | 'sampleRate' | 'numberOfChannels'>,
+  parts: readonly Cut[],
+  like: AudioShape,
 ): AsyncGenerator<AudioSample, void> {
   const { sampleRate } = like;
   /** Frames written so far. Counting them, rather than adding up times, keeps rounding from building up. */
@@ -53,7 +56,7 @@ export async function* joinedAudio(
 
   for (const part of parts) {
     const partEnd = Math.round((offset + part.end - part.start) * sampleRate);
-    for await (const sample of read(part.start, part.end)) {
+    for await (const sample of read(part.start, part.end, part.file)) {
       const position = Math.round((sample.timestamp - part.start + offset) * sampleRate);
       const partStart = Math.round(offset * sampleRate);
       if (position - written > JITTER * sampleRate) yield* silenceUntil(Math.min(position, partEnd));
@@ -74,8 +77,69 @@ export async function* joinedAudio(
   }
 }
 
+/** How much of each channel goes to the left and right speakers, by number of channels. */
+const HALF = Math.SQRT1_2;
+const speakers: Record<number, [left: number[], right: number[]]> = {
+  1: [[1], [1]],
+  4: [[0.5, 0, 0.5, 0], [0, 0.5, 0, 0.5]],
+  6: [[1, 0, HALF, 0, HALF, 0], [0, 1, HALF, 0, 0, HALF]],
+};
+
+/**
+ * Turns sound of any kind into 32-bit stereo at the given rate. In-between values are drawn on a straight line, across
+ * the joins between samples too, so that those can't be heard. Closes the samples it reads.
+ */
+export async function* convertedAudio(samples: AsyncIterable<AudioSample>, sampleRate: number): AsyncGenerator<AudioSample, void> {
+  /** Where the current stretch of unbroken sound began, and how much of it has been read and written. */
+  let began = 0;
+  let read = 0;
+  let written = 0;
+  let last: [number, number] | null = null;
+
+  for await (const sample of samples) {
+    const { numberOfFrames: frames, numberOfChannels: channels, sampleRate: rate, timestamp } = sample;
+    const data = new Float32Array(frames * channels);
+    sample.copyTo(data, { planeIndex: 0, format: 'f32' });
+    sample.close();
+    if (!last || Math.abs(timestamp - (began + read / rate)) > JITTER) {
+      began = timestamp;
+      read = written = 0;
+      last = null;
+    }
+
+    // The last frame before this sample comes first, to draw the line from.
+    const lead: number = last ? 1 : 0;
+    const stereo = new Float32Array((frames + lead) * 2);
+    if (last) stereo.set(last);
+    const [left, right] = speakers[channels] ?? [[1], [0, 1]];
+    for (let i = 0; i < frames; i++) {
+      const mix = (gains: number[]) => gains.reduce((sum, gain, channel) => sum + gain * data[i * channels + channel]!, 0);
+      stereo[(i + lead) * 2] = mix(left);
+      stereo[(i + lead) * 2 + 1] = mix(right);
+    }
+
+    const base = read - lead;
+    read += frames;
+    last = [stereo.at(-2)!, stereo.at(-1)!];
+    const until = Math.floor(((read - 1) * sampleRate) / rate) + 1;
+    if (until <= written) continue;
+    const result = new Float32Array((until - written) * 2);
+    for (let i = written; i < until; i++) {
+      const position = (i * rate) / sampleRate - base;
+      const before = Math.min(Math.max(Math.floor(position), 0), frames + lead - 1);
+      const after = Math.min(before + 1, frames + lead - 1);
+      for (const side of [0, 1]) {
+        const from = stereo[before * 2 + side]!;
+        result[(i - written) * 2 + side] = from + (stereo[after * 2 + side]! - from) * (position - before);
+      }
+    }
+    yield new AudioSample({ data: result, format: 'f32', sampleRate, numberOfChannels: 2, timestamp: began + written / sampleRate });
+    written = until;
+  }
+}
+
 function silence(
-  { format, sampleRate, numberOfChannels }: Pick<AudioSample, 'format' | 'sampleRate' | 'numberOfChannels'>,
+  { format, sampleRate, numberOfChannels }: AudioShape,
   frames: number,
   timestamp: number,
 ): AudioSample {

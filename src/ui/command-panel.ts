@@ -1,18 +1,20 @@
 import { ffmpegCommand, type Shell } from '../core/ffmpeg-command';
 import { exportName } from '../media/destination';
-import type { Editor } from '../state/editor';
+import type { Clip } from '../media/clip';
+import type { Editor, SourceInfo } from '../state/editor';
 import { byId } from './dom';
 
 const shell: Shell = /Windows/.test(navigator.userAgent) ? 'windows' : 'posix';
 
 /** Shows the current edit as a command for the user's own FFmpeg. */
-export function mountCommand(fileName: string, editor: Editor, signal: AbortSignal) {
+export function mountCommand(clips: ReadonlyMap<SourceInfo, Clip>, editor: Editor, signal: AbortSignal) {
   const field = byId<HTMLTextAreaElement>('command');
   const button = byId<HTMLButtonElement>('copy-command');
   let timer = 0;
 
-  editor.subscribe(({ container }) => {
-    field.value = ffmpegCommand(editor.recipe, fileName, exportName(fileName, container), shell);
+  editor.subscribe(({ files, container }) => {
+    const names = files.map((file) => clips.get(file)!.file.name);
+    field.value = ffmpegCommand(editor.recipe, names, exportName(names[0]!, container), shell);
     button.textContent = 'Copy';
   });
 

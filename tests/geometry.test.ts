@@ -3,6 +3,7 @@ import {
   changeCrop,
   changeOrientation,
   dragHandle,
+  fitInside,
   fitRatio,
   moveCrop,
   orientedSize,
@@ -75,4 +76,10 @@ describe('crop box', () => {
   it('fits a ratio as large as possible', () => {
     expect(fitRatio(start, bounds, 1)).toEqual({ x: 180, y: 0, width: 1080, height: 1080 });
   });
+});
+
+it('fits one picture inside another, centred', () => {
+  expect(fitInside({ width: 640, height: 480 }, { width: 1280, height: 720 })).toEqual({ x: 160, y: 0, width: 960, height: 720 });
+  expect(fitInside({ width: 3840, height: 2160 }, { width: 1280, height: 720 })).toEqual({ x: 0, y: 0, width: 1280, height: 720 });
+  expect(fitInside({ width: 333, height: 251 }, { width: 333, height: 251 })).toEqual({ x: 0, y: 0, width: 333, height: 251 });
 });

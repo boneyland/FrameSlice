@@ -133,3 +133,16 @@ export function dragHandle(
 export function moveCrop(start: Rect, dx: number, dy: number, bounds: Size): Rect {
   return normaliseCrop({ ...start, x: start.x + dx, y: start.y + dy }, bounds);
 }
+
+/** The largest box with the shape of `inner` that fits in `outer`, centred. Sides are even, as video scaling prefers. */
+export function fitInside(inner: Size, outer: Size): Rect {
+  if (inner.width === outer.width && inner.height === outer.height) return { x: 0, y: 0, ...outer };
+  const scale = Math.min(outer.width / inner.width, outer.height / inner.height);
+  const side = (length: number, room: number) => {
+    const wanted = Math.round(length * scale);
+    return wanted >= room - 1 ? room : Math.max(2, Math.round(wanted / 2) * 2);
+  };
+  const width = side(inner.width, outer.width);
+  const height = side(inner.height, outer.height);
+  return { x: Math.floor((outer.width - width) / 2), y: Math.floor((outer.height - height) / 2), width, height };
+}

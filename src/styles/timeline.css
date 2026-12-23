@@ -59,9 +59,48 @@
   margin-right: 8px;
 }
 
+#sequence {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  margin-top: 14px;
+}
+
+#sequence-label {
+  color: var(--muted);
+}
+
+/* Long lists scroll, rather than squeezing the picture. */
+#part-list {
+  max-height: 136px;
+  overflow-y: auto;
+  padding: 3px;
+}
+
+/* All the same width, so parts change places cleanly while dragged. */
 #part-list button {
-  min-width: 34px;
-  padding: 0 8px;
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  width: 92px;
+  padding: 4px 4px 2px;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+#part-list button:active {
+  cursor: grabbing;
+}
+
+#part-list canvas {
+  border-radius: 3px;
+  background: #000;
+}
+
+#part-list span {
+  font-size: 12px;
 }
 
 .length {
@@ -92,7 +131,34 @@
   cursor: pointer;
 }
 
-#film canvas {
+.strip {
+  position: relative;
+  display: flex;
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.strip + .strip {
+  border-left: 2px solid var(--ground);
+}
+
+#film[data-named] .strip::after {
+  content: attr(data-name);
+  position: absolute;
+  left: 4px;
+  bottom: 4px;
+  max-width: calc(100% - 8px);
+  padding: 0 5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  border-radius: 3px;
+  background: rgb(18 19 21 / 0.75);
+  font-size: 11px;
+}
+
+.strip canvas {
   flex: 1 1 0;
   min-width: 0;
   height: 100%;
@@ -115,6 +181,27 @@
 .kept {
   border: 2px solid var(--muted);
   border-radius: var(--radius);
+}
+
+/* The part's place in the play order. */
+.kept[data-number]::before {
+  content: attr(data-number);
+  position: absolute;
+  /* Centred, clear of the trim handles. */
+  left: 50%;
+  top: 4px;
+  translate: -50%;
+  min-width: 18px;
+  padding: 0 4px;
+  border-radius: 3px;
+  background: var(--panel);
+  font-size: 12px;
+  text-align: center;
+}
+
+.kept.selected[data-number]::before {
+  background: var(--accent);
+  color: var(--on-accent);
 }
 
 .kept.selected {

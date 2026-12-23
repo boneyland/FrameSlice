@@ -1,4 +1,4 @@
-import { resultTime, type Parts } from './parts';
+import { totalLength, type Parts } from './parts';
 
 export type Cue = { start: number; end: number; text: string };
 
@@ -19,13 +19,54 @@ export function parseSrt(srt: string): Cue[] {
   });
 }
 
-/** Moves lines to where they fall once the parts are joined. A line that runs across a cut stays in one piece. */
+/**
+ * Moves lines to where they fall once the parts are joined. A line that runs across a cut stays in one piece, unless
+ * its parts no longer play one after the other.
+ */
 export function retimeCues(cues: Cue[], parts: Parts): Cue[] {
-  return cues.flatMap(({ start, end, text }) => {
-    const cue = { start: resultTime(parts, start), end: resultTime(parts, end), text };
-    const shown = cue.end - cue.start;
-    return shown > 0.0005 && shown >= Math.min(FLASH, end - start) - 0.0005 ? [cue] : [];
+  const offsets = parts.map((_, i) => totalLength(parts.slice(0, i)));
+  const moved = cues.flatMap(({ start, end, text }) => {
+    const pieces: Cue[] = [];
+    parts.forEach((part, i) => {
+      const from = Math.max(start, part.start);
+      const to = Math.min(end, part.end);
+      if (to <= from) return;
+      const shift = offsets[i]! - part.start;
+      const last = pieces.at(-1);
+      if (last && from + shift - last.end < 0.0005) last.end = to + shift;
+      else pieces.push({ start: from + shift, end: to + shift, text });
+    });
+    return pieces.filter((piece) => {
+      const shown = piece.end - piece.start;
+      return shown > 0.0005 && shown >= Math.min(FLASH, end - start) - 0.0005;
+    });
   });
+  return moved.sort((a, b) => a.start - b.start);
+}
+
+export type CueTrack = { language: string | null; title: string | null; cues: Cue[] };
+
+/**
+ * Lines up the subtitles of several files, so that one track can run through them all. Tracks go together when they
+ * have the same language, and the same place among their file's tracks in that language. `offsets` says where each file
+ * starts on the track.
+ */
+export function joinTracks(files: CueTrack[][], offsets: number[]): CueTrack[] {
+  const joined = new Map<string, CueTrack>();
+  files.forEach((tracks, file) => {
+    const seen = new Map<string, number>();
+    for (const { language, title, cues } of tracks) {
+      const name = language ?? 'und';
+      const nth = seen.get(name) ?? 0;
+      seen.set(name, nth + 1);
+      const key = `${name} ${nth}`;
+      const track = joined.get(key) ?? { language, title, cues: [] };
+      joined.set(key, track);
+      const offset = offsets[file]!;
+      track.cues.push(...cues.map(({ start, end, text }) => ({ start: start + offset, end: end + offset, text })));
+    }
+  });
+  return [...joined.values()];
 }
 
 export function formatSrt(cues: Cue[]): string {

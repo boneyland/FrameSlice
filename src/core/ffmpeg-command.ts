@@ -1,20 +1,25 @@
-import type { Orientation, Rect, Size } from './geometry';
-import type { Parts } from './parts';
+import { fitInside, type Orientation, type Rect, type Size } from './geometry';
+import type { Cut } from './parts';
 
 export type Container = 'mp4' | 'webm';
 
 /** How the picture trades detail against file size. The names match Mediabunny's quality levels. */
 export type Quality = 'low' | 'medium' | 'high' | 'very-high';
 
+/** What the exporters need to know about a file. Its size is as displayed, with square pixels. */
+export type RecipeInput = Size & { squarePixels: boolean; hasAudio: boolean; frameRate: number };
+
 /** Everything FFmpeg needs to know to repeat an edit. */
 export type Recipe = {
-  /** Size as displayed, with square pixels. */
-  source: Size & { squarePixels: boolean; hasAudio: boolean };
+  /** The frame every edit applies to. Files of another size are fitted inside it. */
+  source: Size;
+  /** The files, each used by at least one part. */
+  inputs: readonly RecipeInput[];
   orientation: Orientation;
   crop: Rect;
   output: Size;
-  /** What to keep, joined in order. null when that is the whole clip. */
-  parts: Parts | null;
+  /** What to keep, joined in order. null when that is the whole of a single file. */
+  parts: readonly Cut[] | null;
   frameRate: number | null;
   container: Container;
   quality: Quality;
@@ -46,11 +51,27 @@ const audio: Record<Container, string[]> = {
 
 const number = (value: number) => String(Number(value.toFixed(3)));
 
+/** What to scale a file by so that it fills, or sits centred in, the frame. Empty when it already matches. */
+function fitFilters(input: RecipeInput, frame: Size): string[] {
+  const { x, y, width, height } = fitInside(input, frame);
+  const resized = width !== input.width || height !== input.height || !input.squarePixels;
+  const padded = width !== frame.width || height !== frame.height;
+  // Colour is stored at half size, so padding would quietly round an odd frame down.
+  const odd = frame.width % 2 || frame.height % 2 ? ['format=yuv444p'] : [];
+  return [
+    ...(resized ? [`scale=${width}:${height}`] : []),
+    ...(padded ? [...odd, `pad=${frame.width}:${frame.height}:${x}:${y}`] : []),
+  ];
+}
+
 /** Same order as everywhere else in the app: rotate, mirror, crop, resize. FFmpeg applies rotation metadata itself. */
-export function videoFilters({ source, orientation, crop, output, frameRate }: Recipe): string[] {
+export function videoFilters({ source, inputs, orientation, crop, output, frameRate }: Recipe): string[] {
   const filters: string[] = [];
-  if (frameRate !== null) filters.push(`fps=${number(frameRate)}`);
-  if (!source.squarePixels) filters.push(`scale=${source.width}:${source.height}`);
+  // Joining files with different rates leaves FFmpeg without one, and it would guess.
+  const rate = frameRate ?? (inputs.length > 1 ? Math.max(...inputs.map((input) => input.frameRate)) : null);
+  if (rate !== null) filters.push(`fps=${number(rate)}`);
+  // Several files have to match before they can be joined, so that's done by then.
+  if (inputs.length === 1) filters.push(...fitFilters(inputs[0]!, source));
 
   const { rotation, mirrored } = orientation;
   if (rotation === 90) filters.push('transpose=clock');
@@ -74,9 +95,18 @@ export function videoFilters({ source, orientation, crop, output, frameRate }: R
   return filters;
 }
 
+/** Joins cuts whose streams have been prepared, given the label of each, then applies the picture edits. */
+function concat(recipe: Recipe, pads: string[], hasAudio: boolean): string[] {
+  const filters = videoFilters(recipe);
+  return [
+    `${pads.join('')}concat=n=${recipe.parts!.length}:v=1:a=${hasAudio ? 1 : 0}${filters.length ? '[joined]' : '[v]'}${hasAudio ? '[a]' : ''}`,
+    ...(filters.length ? [`[joined]${filters.join(',')}[v]`] : []),
+  ];
+}
+
 /** Cuts the parts out of one input and joins them. Times count from the start of the first part. */
-function joinGraph(recipe: Recipe, parts: Parts): string {
-  const { hasAudio } = recipe.source;
+function splitGraph(recipe: Recipe, parts: readonly Cut[]): string {
+  const { hasAudio } = recipe.inputs[0]!;
   const origin = parts[0]!.start;
   const cut = (kind: 'v' | 'a') => {
     const prefix = kind === 'a' ? 'a' : '';
@@ -90,35 +120,78 @@ function joinGraph(recipe: Recipe, parts: Parts): string {
       }),
     ];
   };
-  const filters = videoFilters(recipe);
-  const pads = parts.map((_, i) => `[v${i}]${hasAudio ? `[a${i}]` : ''}`).join('');
-  return [
-    ...cut('v'),
-    ...(hasAudio ? cut('a') : []),
-    `${pads}concat=n=${parts.length}:v=1:a=${hasAudio ? 1 : 0}${filters.length ? '[joined]' : '[v]'}${hasAudio ? '[a]' : ''}`,
-    ...(filters.length ? [`[joined]${filters.join(',')}[v]`] : []),
-  ].join(';');
+  const pads = parts.map((_, i) => `[v${i}]${hasAudio ? `[a${i}]` : ''}`);
+  return [...cut('v'), ...(hasAudio ? cut('a') : []), ...concat(recipe, pads, hasAudio)].join(';');
 }
 
-/** Picks the streams and filters them. */
-function streamArgs(recipe: Recipe): string[] {
-  const { parts, source } = recipe;
-  if (parts && parts.length > 1) {
-    return ['-filter_complex', joinGraph(recipe, parts), '-map', '[v]', ...(source.hasAudio ? ['-map', '[a]'] : [])];
+/** Joins parts that are each an input of their own, already cut to length. */
+function inputsGraph(recipe: Recipe, parts: readonly Cut[]): string {
+  const { inputs, source } = recipe;
+  const hasAudio = inputs.some((input) => input.hasAudio);
+  const prepared: string[] = [];
+  const pads = parts.map(({ file, start, end }, i) => {
+    const input = inputs[file]!;
+    let picture = `[${i}:v:0]`;
+    if (inputs.length > 1) {
+      prepared.push(`${picture}${[...fitFilters(input, source), 'setsar=1'].join(',')}[v${i}]`);
+      picture = `[v${i}]`;
+    }
+    if (!hasAudio) return picture;
+    if (input.hasAudio) return `${picture}[${i}:a:0]`;
+    prepared.push(`anullsrc=r=48000:cl=stereo,atrim=0:${number(end - start)}[a${i}]`);
+    return `${picture}[a${i}]`;
+  });
+  return [...prepared, ...concat(recipe, pads, hasAudio)].join(';');
+}
+
+const seek = (start: number, end: number) => ['-ss', number(start), '-t', number(end - start)];
+
+/**
+ * Whether every part opens its file separately. Splitting one input would hold everything that plays later in memory,
+ * uncompressed, so that only suits parts that play in the order they were filmed.
+ */
+function opensEachPart({ inputs, parts }: Recipe): boolean {
+  if (!parts || parts.length === 1) return false;
+  return inputs.length > 1 || parts.some(({ start }, i) => i > 0 && start < parts[i - 1]!.end);
+}
+
+/** How many inputs FFmpeg has open at once. */
+export const openInputs = (recipe: Recipe) => (opensEachPart(recipe) ? recipe.parts!.length : 1);
+
+/** Opens the files, picks their streams and filters them. */
+function inputArgs(recipe: Recipe, names: string[], effort: Effort): string[] {
+  const { parts, inputs } = recipe;
+  // Before -i, so FFmpeg jumps to the start rather than decoding up to it. Still frame-exact when encoding.
+  if (!parts || parts.length === 1) {
+    const cut = parts?.[0];
+    const filters = videoFilters(recipe);
+    return [
+      ...(cut ? seek(cut.start, cut.end) : []),
+      ...['-i', names[cut?.file ?? 0]!],
+      ...['-map', '0:v:0', '-map', '0:a:0?'],
+      ...(filters.length ? ['-vf', filters.join(',')] : []),
+    ];
   }
-  const filters = videoFilters(recipe);
-  return ['-map', '0:v:0', '-map', '0:a:0?', ...(filters.length ? ['-vf', filters.join(',')] : [])];
+  const joined = (graph: string, hasAudio: boolean) => ['-filter_complex', graph, '-map', '[v]', ...(hasAudio ? ['-map', '[a]'] : [])];
+  const hasAudio = inputs.some((input) => input.hasAudio);
+  if (!opensEachPart(recipe)) {
+    return [...seek(parts[0]!.start, parts.at(-1)!.end), '-i', names[0]!, ...joined(splitGraph(recipe, parts), hasAudio)];
+  }
+  // WebAssembly has a fixed number of threads, which decoders for every part would soon use up.
+  const thrifty = effort === 'fast';
+  const opened = parts.flatMap(({ file, start, end }) => [
+    ...(thrifty ? ['-threads', '1'] : []),
+    ...seek(start, end),
+    ...['-i', names[file]!],
+  ]);
+  return [...opened, ...(thrifty ? ['-filter_complex_threads', '1'] : []), ...joined(inputsGraph(recipe, parts), hasAudio)];
 }
 
-export function ffmpegArgs(recipe: Recipe, input: string, output: string, effort: Effort): string[] {
-  const { parts, container, quality } = recipe;
-  const start = parts?.[0]?.start ?? 0;
-  const end = parts?.at(-1)?.end ?? 0;
+/** `names` are the paths of the recipe's inputs. */
+export function ffmpegArgs(recipe: Recipe, names: string[], output: string, effort: Effort): string[] {
+  const { container, quality } = recipe;
   return [
-    // Before -i, so FFmpeg jumps to the start rather than decoding up to it. Still frame-exact when encoding.
-    ...(parts ? ['-ss', number(start), '-t', number(end - start)] : []),
-    ...['-i', input],
-    ...streamArgs(recipe),
+    ...inputArgs(recipe, names, effort),
     ...encoders[container][effort](quality),
     ...['-pix_fmt', 'yuv420p'],
     ...audio[container],
@@ -141,7 +214,7 @@ export function quote(arg: string, shell: Shell): string {
 /** Stops FFmpeg reading a file name as an option ("-clip.mp4") or a protocol ("a:b.mp4"). */
 const asPath = (name: string) => (/^-|:/.test(name) ? `./${name}` : name);
 
-export function ffmpegCommand(recipe: Recipe, input: string, output: string, shell: Shell): string {
-  const args = ffmpegArgs(recipe, asPath(input), asPath(output), 'best');
+export function ffmpegCommand(recipe: Recipe, inputs: string[], output: string, shell: Shell): string {
+  const args = ffmpegArgs(recipe, inputs.map(asPath), asPath(output), 'best');
   return ['ffmpeg', ...args.map((arg) => quote(arg, shell))].join(' ');
 }

@@ -6,7 +6,8 @@ import type { Destination } from '../destination';
 export class ExportError extends Error {}
 
 export type ExportRequest = {
-  clip: Clip;
+  /** One for each of the recipe's inputs. */
+  clips: Clip[];
   recipe: Recipe;
   destination: Destination;
   /** Aborting stops the export; the returned promise then rejects. */

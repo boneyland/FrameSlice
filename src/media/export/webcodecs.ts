@@ -30,14 +30,14 @@ export function cropOption({ source, crop }: Recipe) {
 }
 
 /** Exports one range with the browser's own codecs, which usually run on dedicated hardware. */
-export const exportWithWebCodecs: RunExport = async ({ clip, recipe, destination, signal, onProgress }) => {
+export const exportWithWebCodecs: RunExport = async ({ clips, recipe, destination, signal, onProgress }) => {
   const { orientation, output: size, parts, frameRate, container, quality } = recipe;
   const codec = await pickCodec(recipe);
   if (!codec) throw new ExportError('Your browser can’t encode this format at this size.');
 
   // Mediabunny applies these in the same order as the editor: rotate, mirror, crop, resize.
   const conversion = await Conversion.init({
-    input: clip.input,
+    input: clips[0]!.input,
     output: new Output({ format: formats[container](destination.streaming), target: destination.target }),
     tracks: 'primary',
     video: {

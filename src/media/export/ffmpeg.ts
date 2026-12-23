@@ -11,8 +11,8 @@ import { ExportError, type RunExport } from './types';
 const CHUNK = 4 * 1024 * 1024;
 
 /** Exports on the CPU with FFmpeg compiled to WebAssembly, for browsers without usable codecs of their own. */
-export const exportWithFfmpeg: RunExport = async ({ clip, recipe, destination, signal, onProgress }) => {
-  const ffmpeg = await loadFfmpeg(signal);
+export const exportWithFfmpeg: RunExport = async ({ clips, recipe, destination, signal, onProgress }) => {
+  const ffmpeg = await loadFfmpeg(signal, threadCount(recipe));
   const stop = () => ffmpeg.terminate();
   signal.addEventListener('abort', stop, { once: true });
 
@@ -21,15 +21,15 @@ export const exportWithFfmpeg: RunExport = async ({ clip, recipe, destination, s
     log.push(message);
     if (log.length > 40) log.shift();
   });
-  const length = recipe.parts ? totalLength(recipe.parts) : clip.info.duration;
+  const length = recipe.parts ? totalLength(recipe.parts) : clips[0]!.info.duration;
   // "time" is how much output has been written, in microseconds.
   ffmpeg.on('progress', ({ time }) => onProgress(Math.min(Math.max(time / 1e6 / length, 0), 1) || 0));
 
   try {
     signal.throwIfAborted();
-    const input = await mountInput(ffmpeg, clip.file);
+    const inputs = await mountInputs(ffmpeg, clips.map(({ file }) => file));
     const output = `/out.${recipe.container}`;
-    const code = await ffmpeg.exec(ffmpegArgs(recipe, input, output, 'fast'));
+    const code = await ffmpeg.exec(ffmpegArgs(recipe, inputs, output, 'fast'));
     if (code !== 0) throw new ExportError(explain(log));
 
     const file = await ffmpeg.open(output, 'r');
@@ -51,15 +51,15 @@ export const exportWithFfmpeg: RunExport = async ({ clip, recipe, destination, s
   }
 };
 
-/** Gives FFmpeg the file, read from disk as needed rather than copied into memory. Returns its path. */
-export async function mountInput(ffmpeg: FFmpeg, file: File): Promise<string> {
+/** Gives FFmpeg the files, read from disk as needed rather than copied into memory. Returns their paths. */
+export async function mountInputs(ffmpeg: FFmpeg, files: File[]): Promise<string[]> {
+  const blobs = files.map((data, i) => ({ name: `video${i}`, data }));
   await ffmpeg.createDir('/in');
-  await ffmpeg.mount('WORKERFS' as never, { blobs: [{ name: 'video', data: file }] }, '/in');
-  return '/in/video';
+  await ffmpeg.mount('WORKERFS' as never, { blobs }, '/in');
+  return blobs.map(({ name }) => `/in/${name}`);
 }
 
-export async function loadFfmpeg(signal: AbortSignal): Promise<FFmpeg> {
-  const threads = threadCount();
+export async function loadFfmpeg(signal: AbortSignal, threads = threadCount()): Promise<FFmpeg> {
   if (threads > 1) {
     try {
       return await start({ coreURL: threadedCore, wasmURL: threadedWasm, threads }, signal);

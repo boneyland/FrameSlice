@@ -1,19 +1,20 @@
-import { formatSrt, retimeCues, type SubtitleStream } from '../core/subtitles';
+import { formatSrt, joinTracks, retimeCues, type CueTrack } from '../core/subtitles';
 import type { Clip } from '../media/clip';
 import { chooseDestination } from '../media/destination';
 import { ExportError } from '../media/export/types';
-import type { SubtitleTrack } from '../media/subtitles';
-import type { Editor } from '../state/editor';
+import type { Editor, SourceInfo } from '../state/editor';
 import { byId } from './dom';
 
 /** Saves the video's own subtitles as a separate file, timed to match the edit. */
-export function mountSubtitles(clip: Clip, editor: Editor, signal: AbortSignal) {
+export function mountSubtitles(clips: ReadonlyMap<SourceInfo, Clip>, editor: Editor, signal: AbortSignal) {
   const find = byId<HTMLButtonElement>('find-subtitles');
   const found = byId('subtitles-found');
   const select = byId<HTMLSelectElement>('subtitle-track');
   const save = byId<HTMLButtonElement>('save-subtitles');
   const status = byId('subtitles-status');
-  let tracks: SubtitleTrack[] = [];
+  /** What has been read so far. Reading is slow, so it's kept when files come and go. */
+  const known = new Map<SourceInfo, { tracks: CueTrack[]; images: number }>();
+  let tracks: CueTrack[] = [];
   let reading: AbortController | null = null;
 
   const say = (text: string, tone: 'info' | 'error' = 'info') => {
@@ -21,10 +22,33 @@ export function mountSubtitles(clip: Clip, editor: Editor, signal: AbortSignal) 
     status.dataset.tone = tone;
   };
   const intro = 'Saves the video’s own subtitles as an .srt file that matches your cut. Downloads about 35 MB first.';
-  find.hidden = false;
   find.textContent = 'Find subtitles';
-  found.hidden = true;
-  say(intro);
+
+  /** Offers the tracks once every file has been read. */
+  const show = () => {
+    const { files } = editor.state;
+    const results = files.map((file) => known.get(file));
+    const complete = results.every((result) => result !== undefined);
+    tracks = complete ? joinTracks(results.map((result) => result.tracks), editor.spans.map(({ start }) => start)) : [];
+    find.hidden = tracks.length > 0;
+    found.hidden = tracks.length === 0;
+    if (!complete) return say(intro);
+    if (tracks.length === 0) {
+      return say(
+        results.some(({ images }) => images)
+          ? 'These subtitles are stored as pictures, so they can’t be saved as text.'
+          : `${files.length > 1 ? 'These videos have' : 'This video has'} no subtitles inside.`,
+      );
+    }
+    const chosen = select.value;
+    select.replaceChildren(...tracks.map((track, i) => new Option(describe(track, i), String(i))));
+    if (tracks[Number(chosen)]) select.value = chosen || '0';
+    say('Save it with the same name as the video, and most players will load it.');
+  };
+  show();
+  editor.subscribe(({ files }, previous) => {
+    if (!reading && files !== previous.files) show();
+  });
 
   const read = async () => {
     const job = new AbortController();
@@ -33,16 +57,12 @@ export function mountSubtitles(clip: Clip, editor: Editor, signal: AbortSignal) 
     say('Reading subtitles…');
     try {
       const { readSubtitles } = await import('../media/subtitles');
-      const result = await readSubtitles(clip.file, AbortSignal.any([job.signal, signal]));
-      if (signal.aborted) return;
-      tracks = result.tracks.filter(({ cues }) => cues.length > 0);
-      if (tracks.length === 0) {
-        return say(result.images ? 'These subtitles are stored as pictures, so they can’t be saved as text.' : 'This video has no subtitles inside it.');
+      for (const file of editor.state.files) {
+        if (known.has(file)) continue;
+        const result = await readSubtitles(clips.get(file)!.file, AbortSignal.any([job.signal, signal]));
+        known.set(file, { ...result, tracks: result.tracks.filter(({ cues }) => cues.length > 0) });
       }
-      select.replaceChildren(...tracks.map((track, i) => new Option(describe(track, i), String(i))));
-      find.hidden = true;
-      found.hidden = false;
-      say('Save it with the same name as the video, and most players will load it.');
+      show();
     } catch (error) {
       if (signal.aborted) return;
       if (job.signal.aborted) return say(intro);
@@ -59,7 +79,7 @@ export function mountSubtitles(clip: Clip, editor: Editor, signal: AbortSignal) 
     if (cues.length === 0) return say('No subtitles fall inside the parts you’re keeping.');
     save.disabled = true;
     try {
-      const destination = await chooseDestination(clip.file.name, 'srt');
+      const destination = await chooseDestination(clips.get(editor.state.files[0]!)!.file.name, 'srt');
       if (!destination) return;
       try {
         await destination.write(new TextEncoder().encode(formatSrt(cues)));
@@ -81,7 +101,7 @@ export function mountSubtitles(clip: Clip, editor: Editor, signal: AbortSignal) 
   save.addEventListener('click', write, { signal });
 }
 
-function describe({ language, title }: SubtitleStream, index: number): string {
+function describe({ language, title }: CueTrack, index: number): string {
   const name = language && language !== 'und' ? languageName(language) : null;
   return [name, title].filter((part, i, all) => part && all.indexOf(part) === i).join(', ') || `Track ${index + 1}`;
 }

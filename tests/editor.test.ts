@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { playableTime, resultTime } from '../src/core/parts';
+import { playFrom, resultTime } from '../src/core/parts';
 import { outputSize } from '../src/core/resize';
 import { formatTime, moveTrimEdge, parseTime } from '../src/core/time';
 import { Editor } from '../src/state/editor';
@@ -34,7 +34,12 @@ describe('time', () => {
 describe('parts', () => {
   const parts = [{ start: 1, end: 3 }, { start: 6, end: 8 }];
   it('skips gaps in playback and loops', () => {
-    expect([0, 2, 3, 7, 8].map((time) => playableTime(parts, time))).toEqual([1, 2, 6, 7, 1]);
+    expect([0, 2, 3, 7, 8].map((time) => playFrom(parts, time).time)).toEqual([1, 2, 6, 7, 1]);
+  });
+  it('plays and measures in play order, not track order', () => {
+    const shuffled = [{ start: 6, end: 8 }, { start: 0, end: 3 }, { start: 3, end: 5 }];
+    expect([8, 2.99, 5, 5.5].map((time) => playFrom(shuffled, time).index)).toEqual([1, 2, 0, 0]);
+    expect([6, 1, 4, 5.5, 9].map((time) => resultTime(shuffled, time))).toEqual([0, 3, 6, 0, 7]);
   });
   it('maps source time to result time', () => {
     expect([0, 2, 5, 7, 9].map((time) => resultTime(parts, time))).toEqual([0, 1, 2, 3, 4]);
@@ -75,7 +80,7 @@ describe('editor', () => {
     expect(editor.kept).toBeNull();
     editor.selectPart(1);
     editor.removePart();
-    expect(editor.kept).toEqual([{ start: 0, end: 3 }, { start: 6, end: 10 }]);
+    expect(editor.kept).toEqual([{ file: 0, start: 0, end: 3 }, { file: 0, start: 6, end: 10 }]);
     editor.setTrim('start', 1);
     expect(editor.trim).toEqual({ start: 3, end: 10 });
     expect(editor.kept).toBeNull();
@@ -95,6 +100,97 @@ describe('editor', () => {
     const editor = new Editor(source);
     editor.removePart();
     expect(editor.state.parts).toHaveLength(1);
+  });
+});
+
+describe('play order', () => {
+  const shuffled = () => {
+    const editor = new Editor(source);
+    editor.split(3);
+    editor.split(6);
+    editor.movePart(0);
+    return editor;
+  };
+  it('moves the selected part', () => {
+    const editor = shuffled();
+    expect(editor.kept).toEqual([{ file: 0, start: 6, end: 10 }, { file: 0, start: 0, end: 6 }]);
+    expect(editor.state.selected).toBe(0);
+    editor.movePart(-1);
+    editor.movePart(3);
+    expect(editor.state.selected).toBe(0);
+    editor.undo();
+    expect(editor.kept).toBeNull();
+  });
+  it('still stops parts at their neighbours on the track', () => {
+    const editor = shuffled();
+    editor.setTrim('start', 1);
+    expect(editor.trim).toEqual({ start: 6, end: 10 });
+    editor.setTrim('start', 8);
+    editor.selectPart(2);
+    editor.setTrim('end', 9);
+    expect(editor.trim).toEqual({ start: 3, end: 8 });
+  });
+  it('plays restored footage after the part it follows', () => {
+    const editor = shuffled();
+    editor.selectPart(1);
+    editor.setTrim('end', 2);
+    editor.add(2);
+    expect(editor.state.parts.map(({ start }) => start)).toEqual([6, 0, 2, 3]);
+  });
+});
+
+describe('several files', () => {
+  const small = { ...source, width: 640, height: 480, duration: 4.1, hasAudio: false };
+  const last = { ...source, duration: 5 };
+  const joined = () => {
+    const editor = new Editor(source);
+    editor.addFiles([small, last]);
+    return editor;
+  };
+  it('lays them end to end and plays them in turn', () => {
+    const editor = joined();
+    expect(editor.duration).toBeCloseTo(19.1);
+    expect(editor.state.selected).toBe(1);
+    expect(editor.kept!.map(({ file }) => file)).toEqual([0, 1, 2]);
+    expect(editor.recipe).toMatchObject({ source: { width: 1920, height: 1080 }, inputs: [source, small, last] });
+  });
+  it('keeps parts within their file', () => {
+    const editor = joined();
+    editor.setTrim('start', 2);
+    editor.setTrim('end', 99);
+    expect(editor.trim).toEqual({ start: 10, end: 14.1 });
+    editor.setTrim('end', 12);
+    expect(editor.canAdd(11)).toBe(false);
+    editor.add(13);
+    expect(editor.trim).toEqual({ start: 13, end: 14.1 });
+  });
+  it('takes a file off the track with its last part, even the first', () => {
+    const editor = joined();
+    editor.split(12);
+    editor.selectPart(0);
+    editor.removePart();
+    expect(editor.state.files).toEqual([small, last]);
+    const [a, b, c] = editor.kept!;
+    // The split alone removed nothing.
+    expect([a!.file, b!.file, c]).toEqual([0, 1, undefined]);
+    expect(a!.end).toBeCloseTo(4.1);
+    expect(editor.recipe.source).toEqual({ width: 1920, height: 1080 });
+    editor.selectPart(2);
+    editor.removePart();
+    expect(editor.kept).toBeNull();
+    editor.undo();
+    editor.undo();
+    expect(editor.state.files).toHaveLength(3);
+  });
+  it('keeps the files on reset, and undoes adding them', () => {
+    const editor = joined();
+    editor.movePart(0);
+    editor.reset();
+    expect(editor.kept!.map(({ file }) => file)).toEqual([0, 1, 2]);
+    editor.undo();
+    editor.undo();
+    editor.undo();
+    expect(editor.state.files).toEqual([source]);
   });
 });
 
