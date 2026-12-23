@@ -50,6 +50,9 @@ self.addEventListener('fetch', (event) => {
   else if (app.has(url)) event.respondWith(saved(APP_CACHE, url).then((response) => response ?? fetch(request)));
 });
 
+/** Once a file is gone, some hosts send a page in its place, and so do networks that want a login first. */
+const isPage = (response) => response.headers.get('Content-Type')?.includes('html') ?? false;
+
 const saved = async (name, url) => (await caches.open(name)).match(url);
 
 /** The newest page when there is a connection, and otherwise the saved one, whose files are saved with it. */
@@ -69,21 +72,37 @@ async function page(request) {
  */
 async function worker(request, url) {
   try {
-    const response = await fetch(url, { cache: 'reload' });
-    // Once a file is gone, some hosts send the page in its place.
-    if (response.ok && !response.headers.get('Content-Type')?.includes('html')) return response;
+    const response = await fetchWorker(url);
+    if (response.ok && !isPage(response)) return response;
   } catch {
     // Offline.
   }
   return (await saved(APP_CACHE, url)) ?? fetch(request);
 }
 
+/** How long a worker's script is shared, in milliseconds. */
+const SHARED_FOR = 10_000;
+const workers = new Map();
+
+/** Multi-threaded FFmpeg starts dozens of workers from one script, which all share a single download. */
+async function fetchWorker(url) {
+  let fetching = workers.get(url);
+  if (!fetching) {
+    fetching = fetch(url, { cache: 'reload' });
+    workers.set(url, fetching);
+    const forget = () => workers.delete(url);
+    fetching.then((response) => (response.ok && !isPage(response) ? setTimeout(forget, SHARED_FOR) : forget()), forget);
+  }
+  return (await fetching).clone();
+}
+
 async function engine(event, url) {
   const known = await saved(ENGINE_CACHE, url);
-  if (known) return known;
+  // Earlier versions could save a page here.
+  if (known && !isPage(known)) return known;
   // Past the browser's own cache, which could still hold one with older headers.
   const response = await fetch(url, { cache: 'reload' });
-  if (response.ok) {
+  if (response.ok && !isPage(response)) {
     const copy = response.clone();
     // Without enough room, FFmpeg still works, but only online.
     event.waitUntil(caches.open(ENGINE_CACHE).then((cache) => cache.put(url, copy)).catch(() => {}));

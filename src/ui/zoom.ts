@@ -41,11 +41,14 @@ export function mountZoom(editor: Editor, playheadTime: () => number, signal: Ab
   let { files } = editor.state;
   let { duration, spans } = editor;
 
-  const room = () => Math.max(1, scroller.clientWidth - 2 * MARGIN);
+  // Not clientWidth, which is rounded: zooming multiplies the difference.
+  const room = () => Math.max(1, scroller.getBoundingClientRect().width - 2 * MARGIN);
+  /** Of the whole track, on screen or not. */
+  const trackWidth = () => Math.max(1, track.getBoundingClientRect().width);
   const limit = () => maxZoom(editor.duration, room());
   /** Pixels from the start of the track. */
-  const position = (time: number) => (time / editor.duration) * room() * zoom;
-  const timeAt = (pixels: number) => (pixels / (room() * zoom)) * editor.duration;
+  const position = (time: number) => (time / editor.duration) * trackWidth();
+  const timeAt = (pixels: number) => (pixels / trackWidth()) * editor.duration;
   const inSight = (time: number) => {
     const offset = position(time) - scroller.scrollLeft;
     return offset >= -MARGIN && offset <= room() + MARGIN;

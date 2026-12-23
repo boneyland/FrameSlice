@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
+import { join, relative } from 'node:path';
 import { defineConfig, type Plugin } from 'vite';
 
 // Lets the page share memory between threads, which multi-threaded FFmpeg needs.
@@ -19,7 +20,10 @@ function offline(): Plugin {
       const built = Object.keys(bundle).filter((file) => file !== 'index.html');
       const engines = built.filter((file) => file.endsWith('.wasm'));
       // Hidden files, such as .DS_Store, get there by accident, and many hosts don't serve them.
-      const all = readdirSync('public').filter((file) => !file.startsWith('.'));
+      const all = readdirSync('public', { recursive: true, withFileTypes: true })
+        .filter((entry) => entry.isFile())
+        .map((entry) => relative('public', join(entry.parentPath, entry.name)).replaceAll('\\', '/'))
+        .filter((file) => !file.split('/').some((name) => name.startsWith('.')));
       // Files for the host, such as _headers, aren't served.
       const fixed = all.filter((file) => !file.startsWith('_'));
       const app = ['./', ...fixed, ...built.filter((file) => !engines.includes(file))];

@@ -28,10 +28,14 @@ function drawResult(canvas: HTMLCanvasElement, context: CanvasRenderingContext2D
   context.drawImage(player.video, -fitted.width / 2, -fitted.height / 2, fitted.width, fitted.height);
 }
 
+const unreadable = () => new Error('the video can’t be read.');
+
 /** The frame being shown, as a PNG with every edit applied, at the full size of the export. */
 export async function captureFrame(editor: Editor, player: Player, signal: AbortSignal): Promise<Blob> {
   // Drawn before any wait when possible, so a playing video can't move on first.
   while (player.video.seeking || player.video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) {
+    // Once it has failed, there may be no more events to wait for.
+    if (player.video.error) throw unreadable();
     await frameReady(player.video, signal);
   }
   const canvas = document.createElement('canvas');
@@ -56,7 +60,7 @@ function frameReady(video: HTMLVideoElement, signal: AbortSignal): Promise<void>
       finish();
     };
     for (const type of ['seeked', 'loadeddata', 'canplay']) video.addEventListener(type, settle(resolve), options);
-    video.addEventListener('error', settle(() => reject(new Error('the video can’t be read.'))), options);
+    video.addEventListener('error', settle(() => reject(unreadable())), options);
     signal.addEventListener('abort', settle(() => reject(signal.reason)), options);
   });
 }

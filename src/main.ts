@@ -25,6 +25,8 @@ let session = new AbortController();
 let loading = new AbortController();
 /** Puts more files on the track of the open video. */
 let addToSession = async (_files: File[]) => {};
+/** Pauses the open video. */
+let pauseSession = () => {};
 /** Whether the open video has edits that would be lost. */
 let hasUnsavedEdits = () => false;
 
@@ -35,11 +37,13 @@ async function open([file, ...rest]: File[]) {
   loading = opening;
   const { signal } = opening;
   const say = (text: string, tone: 'info' | 'error' = 'info') => {
-    const status = document.body.dataset.screen === 'editor' ? byId('add-status') : message;
+    const status = document.body.dataset.screen === 'editor' ? byId('open-status') : message;
     status.dataset.tone = tone;
     status.textContent = text;
   };
   say(`Opening ${file.name}…`);
+  // The button to pause it is about to be locked.
+  pauseSession();
   setLocked(document.body.dataset.screen === 'editor');
 
   try {
@@ -65,6 +69,7 @@ async function open([file, ...rest]: File[]) {
     });
     hasUnsavedEdits = () => editor.hasUnsavedEdits;
     const player = new Player(editor, video, signal);
+    pauseSession = () => player.pause();
     mountTitle(clips, editor);
     mountStage(editor, player, signal);
     mountTimeline(clips, editor, player, signal);
@@ -90,7 +95,7 @@ function cancelOpening() {
   // The file that was opening mustn't unlock anything later on.
   loading = new AbortController();
   setLocked(false);
-  byId('add-status').textContent = '';
+  byId('open-status').textContent = '';
 }
 
 /** Keeps the open video from being edited or exported while another is opening. */
@@ -111,6 +116,7 @@ async function add(
   const status = byId('add-status');
   const added: SourceInfo[] = [];
   const problems: string[] = [];
+  byId('open-status').textContent = '';
   status.dataset.tone = 'info';
   status.textContent = '';
   for (const file of files) {
@@ -195,6 +201,7 @@ function reportBroken(file: File, video: HTMLVideoElement) {
 
 /** The names of the files, and what the result starts out from. */
 function mountTitle(clips: ReadonlyMap<SourceInfo, Clip>, editor: Editor) {
+  byId('open-status').textContent = '';
   byId('add-status').textContent = '';
   const { width, height } = editor.source;
   editor.subscribe(({ files }) => {

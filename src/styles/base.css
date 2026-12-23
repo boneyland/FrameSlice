@@ -195,11 +195,11 @@ header {
   white-space: nowrap;
 }
 
-.file #add-status {
+.file [role='status'] {
   white-space: normal;
 }
 
-.file #add-status[data-tone='error'] {
+.file [role='status'][data-tone='error'] {
   color: var(--error);
 }
 

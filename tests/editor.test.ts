@@ -462,6 +462,34 @@ describe('files opened together', () => {
     editor.reset();
     expect(editor.hasUnsavedEdits).toBe(false);
   });
+  it('stay when undoing and redoing', () => {
+    const editor = new Editor(source);
+    editor.addFiles([{ ...source }], true);
+    expect(editor.canUndo).toBe(false);
+    editor.split(5);
+    editor.setTrim('end', 7);
+    editor.undo();
+    editor.addFiles([{ ...source }], true);
+    expect(editor.canRedo).toBe(true);
+    editor.redo();
+    expect(editor.state.files).toHaveLength(3);
+    expect(editor.state.parts).toHaveLength(4);
+    editor.undo();
+    editor.undo();
+    expect(editor.state.files).toHaveLength(3);
+    expect(editor.canUndo).toBe(false);
+    expect(editor.hasUnsavedEdits).toBe(false);
+  });
+  it('stay when they join in the middle of a drag', () => {
+    const editor = new Editor(source);
+    editor.beginStep();
+    editor.setTrim('end', 5);
+    editor.addFiles([{ ...source }], true);
+    editor.endStep();
+    editor.undo();
+    expect(editor.state.files).toHaveLength(2);
+    expect(editor.hasUnsavedEdits).toBe(false);
+  });
   it('are no edit when they join during an export', () => {
     const editor = new Editor(source);
     editor.setTrim('end', 5);

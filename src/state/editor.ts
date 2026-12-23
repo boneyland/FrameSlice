@@ -273,15 +273,19 @@ export class Editor extends Store<Edit> {
 
   /**
    * Puts files at the end of the track, to play last, and selects the first of them. `opening` is for files opened
-   * together with the first, which don't count as unsaved.
+   * together with the first, which don't count as an edit: undo keeps them.
    */
   addFiles(added: SourceInfo[], opening = false) {
     if (added.length === 0) return;
-    if (opening) {
-      this.#saved = withFiles(this.#saved, added);
-      if (this.#saving) this.#saving.state = withFiles(this.#saving.state, added);
-    }
-    this.update({ ...withFiles(this.state, added), selected: this.state.parts.length });
+    const after = { ...withFiles(this.state, added), selected: this.state.parts.length };
+    if (!opening) return this.update(after);
+    const join = (edit: Edit) => withFiles(edit, added);
+    this.#saved = join(this.#saved);
+    if (this.#saving) this.#saving.state = join(this.#saving.state);
+    if (this.#stepStart) this.#stepStart = join(this.#stepStart);
+    this.#past = this.#past.map(join);
+    this.#future = this.#future.map(join);
+    super.update(withDefaults(after));
   }
 
   /** WebP starts out small and at a low frame rate, unless those were already chosen. Leaving it undoes that. */
