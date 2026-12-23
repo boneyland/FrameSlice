@@ -50,10 +50,73 @@ function untouched(source: SourceInfo): Edit {
   };
 }
 
+/** Whether two states hold the same edits. Selecting a part, the file format and quality don't count as edits. */
+function sameEdits(a: Edit, b: Edit): boolean {
+  const edits = ({ orientation, crop, ratio, resize, parts, frameRate }: Edit) =>
+    JSON.stringify([orientation, crop, ratio, resize, parts, frameRate]);
+  return edits(a) === edits(b);
+}
+
 /** All edits to one clip, and the rules that keep them consistent with each other. */
 export class Editor extends Store<Edit> {
+  #past: Edit[] = [];
+  #future: Edit[] = [];
+  /** The state before the step in progress, such as a drag. */
+  #stepStart: Edit | null = null;
+
   constructor(readonly source: SourceInfo) {
     super(untouched(source));
+  }
+
+  override update(patch: Partial<Edit>) {
+    const before = this.state;
+    if (!this.#stepStart && !sameEdits(before, { ...before, ...patch })) this.#record(before);
+    super.update(patch);
+  }
+
+  /** Until endStep, all changes count as one for undo. Does nothing if a step is already in progress. */
+  beginStep() {
+    this.#stepStart ??= this.state;
+  }
+
+  endStep() {
+    const before = this.#stepStart;
+    this.#stepStart = null;
+    if (!before || sameEdits(before, this.state)) return;
+    this.#record(before);
+    // Nothing else changed, but whoever shows canUndo needs to know.
+    super.update({});
+  }
+
+  get canUndo(): boolean {
+    return this.#past.length > 0;
+  }
+
+  get canRedo(): boolean {
+    return this.#future.length > 0;
+  }
+
+  undo() {
+    this.#travel(this.#past, this.#future);
+  }
+
+  redo() {
+    this.#travel(this.#future, this.#past);
+  }
+
+  #record(before: Edit) {
+    this.#past.push(before);
+    this.#future = [];
+  }
+
+  /** Swaps the current state for the latest in `from`. Ignored in the middle of a step. */
+  #travel(from: Edit[], to: Edit[]) {
+    if (this.#stepStart) return;
+    const next = from.pop();
+    if (!next) return;
+    to.push(this.state);
+    const { container, quality } = this.state;
+    super.update({ ...next, container, quality });
   }
 
   /** Size of the whole picture as currently turned. */

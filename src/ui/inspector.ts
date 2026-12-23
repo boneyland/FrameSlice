@@ -139,6 +139,8 @@ function mountFrameRate(editor: Editor, signal: AbortSignal) {
 
   editor.subscribe(({ frameRate }) => {
     if (frameRate === null) custom = false;
+    // Undo can bring back a rate that isn't in the list.
+    else if (!FRAME_RATES.includes(frameRate)) custom = true;
     select.value = custom ? 'custom' : frameRate === null ? 'source' : String(frameRate);
     customField.hidden = !custom;
     showValue(input, frameRate ?? '');

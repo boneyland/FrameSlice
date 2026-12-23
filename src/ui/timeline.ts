@@ -3,7 +3,7 @@ import { totalLength } from '../core/parts';
 import type { Clip } from '../media/clip';
 import { filmstrip } from '../media/filmstrip';
 import type { Editor } from '../state/editor';
-import { byId, onDrag, showValue } from './dom';
+import { byId, onDrag, onKeyRelease, showValue } from './dom';
 import type { Player } from './player';
 
 const STILLS = 14;
@@ -104,11 +104,14 @@ export function mountTimeline(clip: Clip, editor: Editor, player: Player, signal
   });
 
   for (const { edge, handle, field } of edges) {
-    onDrag(handle, signal, (down) => {
+    const drag = (down: PointerEvent) => {
       const grabbedAt = timeAt(down) - editor.trim[edge];
       handle.focus();
-      return (move) => setEdge(edge, timeAt(move) - grabbedAt);
-    });
+      editor.beginStep();
+      return (move: PointerEvent) => setEdge(edge, timeAt(move) - grabbedAt);
+    };
+    onDrag(handle, signal, drag, () => editor.endStep());
+    onKeyRelease(handle, signal, () => editor.endStep());
     handle.addEventListener(
       'keydown',
       (event) => {
@@ -116,6 +119,7 @@ export function mountTimeline(clip: Clip, editor: Editor, player: Player, signal
         if (!direction) return;
         event.preventDefault();
         event.stopPropagation();
+        editor.beginStep();
         setEdge(edge, editor.trim[edge] + direction * (event.shiftKey ? 1 : 0.1));
       },
       { signal },

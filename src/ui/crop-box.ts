@@ -1,6 +1,6 @@
 import { dragHandle, moveCrop, type Handle } from '../core/geometry';
 import type { Editor } from '../state/editor';
-import { byId, onDrag } from './dom';
+import { byId, onDrag, onKeyRelease } from './dom';
 
 const arrows: Record<string, [number, number]> = {
   ArrowLeft: [-1, 0],
@@ -27,12 +27,13 @@ export function mountCropBox(editor: Editor, frame: HTMLElement, signal: AbortSi
     );
   });
 
-  onDrag(box, signal, (down) => {
+  const drag = (down: PointerEvent) => {
     const handle = (down.target as HTMLElement).dataset.handle as Handle | undefined;
     const start = editor.state.crop;
     const pixels = editor.picture.width / frame.clientWidth;
     box.focus({ preventScroll: true });
-    return (move) => {
+    editor.beginStep();
+    return (move: PointerEvent) => {
       const dx = (move.clientX - down.clientX) * pixels;
       const dy = (move.clientY - down.clientY) * pixels;
       editor.setCrop(
@@ -41,7 +42,8 @@ export function mountCropBox(editor: Editor, frame: HTMLElement, signal: AbortSi
           : moveCrop(start, dx, dy, editor.picture),
       );
     };
-  });
+  };
+  onDrag(box, signal, drag, () => editor.endStep());
 
   box.addEventListener(
     'keydown',
@@ -51,8 +53,10 @@ export function mountCropBox(editor: Editor, frame: HTMLElement, signal: AbortSi
       event.preventDefault();
       event.stopPropagation();
       const step = event.shiftKey ? 10 : 1;
+      editor.beginStep();
       editor.setCrop(moveCrop(editor.state.crop, arrow[0] * step, arrow[1] * step, editor.picture));
     },
     { signal },
   );
+  onKeyRelease(box, signal, () => editor.endStep());
 }

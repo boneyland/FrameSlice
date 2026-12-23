@@ -9,6 +9,7 @@ import { mountCommand } from './ui/command-panel';
 import { byId } from './ui/dom';
 import { mountExport } from './ui/export-panel';
 import { mountFilePicker } from './ui/file-picker';
+import { mountHistory } from './ui/history';
 import { mountInspector } from './ui/inspector';
 import { Player } from './ui/player';
 import { mountStage } from './ui/stage';
@@ -48,6 +49,7 @@ async function open(file: File) {
     mountStage(editor, player, opening.signal);
     mountTimeline(clip, editor, player, opening.signal);
     mountInspector(editor, opening.signal);
+    mountHistory(editor, opening.signal);
     mountSubtitles(clip, editor, opening.signal);
     mountCommand(clip.file.name, editor, opening.signal);
     mountExport(clip, editor, player, opening.signal);

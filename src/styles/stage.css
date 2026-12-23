@@ -1,8 +1,31 @@
+.toolbar {
+  display: grid;
+  /* Equal sides keep the view switch in the middle. */
+  grid-template-columns: 1fr auto 1fr;
+  gap: 12px;
+  padding: 12px 16px 0;
+}
+
+.history,
 .view-switch {
-  justify-self: center;
   display: flex;
   gap: 4px;
-  margin-top: 12px;
+}
+
+.history button {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  padding: 0;
+}
+
+.history svg {
+  width: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 #stage {

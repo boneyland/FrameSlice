@@ -97,3 +97,81 @@ describe('editor', () => {
     expect(editor.state.parts).toHaveLength(1);
   });
 });
+
+describe('undo and redo', () => {
+  it('goes back and forward', () => {
+    const editor = new Editor(source);
+    const states = [editor.state];
+    editor.setRatio('1:1');
+    states.push(editor.state);
+    editor.split(4);
+    states.push(editor.state);
+    editor.undo();
+    expect(editor.state).toEqual(states[1]);
+    editor.undo();
+    expect(editor.state).toEqual(states[0]);
+    expect(editor.canUndo).toBe(false);
+    editor.redo();
+    editor.redo();
+    expect(editor.state).toEqual(states[2]);
+    expect(editor.canRedo).toBe(false);
+  });
+  it('drops what was undone once something else is changed', () => {
+    const editor = new Editor(source);
+    editor.setRatio('1:1');
+    editor.undo();
+    editor.split(4);
+    expect(editor.canRedo).toBe(false);
+  });
+  it('treats a drag as one step', () => {
+    const editor = new Editor(source);
+    editor.beginStep();
+    for (const time of [1, 2, 3]) editor.setTrim('start', time);
+    editor.undo();
+    expect(editor.trim.start).toBe(3);
+    editor.endStep();
+    editor.undo();
+    expect(editor.trim.start).toBe(0);
+    expect(editor.canUndo).toBe(false);
+    editor.redo();
+    expect(editor.trim.start).toBe(3);
+  });
+  it('announces the end of a step, so the buttons can update', () => {
+    const editor = new Editor(source);
+    let canUndo = false;
+    editor.subscribe(() => (canUndo = editor.canUndo));
+    editor.beginStep();
+    editor.setTrim('start', 1);
+    editor.endStep();
+    expect(canUndo).toBe(true);
+  });
+  it('ignores changes that change nothing', () => {
+    const editor = new Editor(source);
+    editor.setRatio('1:1');
+    editor.undo();
+    editor.setTrim('start', 0);
+    editor.beginStep();
+    editor.setTrim('start', 2);
+    editor.setTrim('start', 0);
+    editor.endStep();
+    expect(editor.canUndo).toBe(false);
+    expect(editor.canRedo).toBe(true);
+  });
+  it('leaves the format, quality and selection out of the history', () => {
+    const editor = new Editor(source);
+    editor.split(4);
+    editor.update({ container: 'webm', quality: 'low' });
+    editor.selectPart(0);
+    editor.undo();
+    expect(editor.canUndo).toBe(false);
+    expect(editor.state).toMatchObject({ container: 'webm', quality: 'low', selected: 0 });
+    expect(editor.state.parts).toHaveLength(1);
+  });
+  it('can undo a reset', () => {
+    const editor = new Editor(source);
+    editor.setTrim('start', 3);
+    editor.reset();
+    editor.undo();
+    expect(editor.trim.start).toBe(3);
+  });
+});

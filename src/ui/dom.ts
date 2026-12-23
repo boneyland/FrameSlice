@@ -28,11 +28,12 @@ export function onNumber(
   );
 }
 
-/** Tracks a drag from pointerdown to release, even when the pointer leaves the element. */
+/** Tracks a drag from pointerdown to release, even when the pointer leaves the element. `end` runs on release. */
 export function onDrag(
   element: HTMLElement,
   signal: AbortSignal,
   begin: (event: PointerEvent) => ((event: PointerEvent) => void) | null,
+  end?: () => void,
 ) {
   element.addEventListener(
     'pointerdown',
@@ -43,6 +44,7 @@ export function onDrag(
       down.preventDefault();
       element.setPointerCapture(down.pointerId);
       const stop = new AbortController();
+      if (end) stop.signal.addEventListener('abort', end);
       element.addEventListener('pointermove', move, { signal: stop.signal });
       for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) {
         element.addEventListener(type, () => stop.abort(), { signal: stop.signal });
@@ -50,4 +52,9 @@ export function onDrag(
     },
     { signal },
   );
+}
+
+/** Runs `end` when a key held on the element is released, or focus leaves before that. */
+export function onKeyRelease(element: HTMLElement, signal: AbortSignal, end: () => void) {
+  for (const type of ['keyup', 'blur']) element.addEventListener(type, end, { signal });
 }

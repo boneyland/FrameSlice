@@ -57,6 +57,8 @@ The FFmpeg command shown in the app comes from the same code as the fallback (`s
 | S | Split the part at the playhead |
 | A | Add a part at the playhead, where footage was removed |
 | Delete | Remove the selected part |
+| Ctrl+Z (Mac: Cmd+Z) | Undo |
+| Ctrl+Shift+Z or Ctrl+Y (Mac: Cmd+Shift+Z) | Redo |
 | Arrows, with the crop box focused | Move the crop by 1 px (Shift: 10 px) |
 
 ## Structure
