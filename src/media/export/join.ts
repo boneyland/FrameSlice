@@ -30,7 +30,7 @@ type Lane<T extends VideoSample | AudioSample = VideoSample | AudioSample> = {
 
 /** Exports parts of any number of files as one video with the browser's own codecs. Mediabunny's Conversion only does one range. */
 export const joinWithWebCodecs: RunExport = async ({ clips, recipe, destination, signal, onProgress }) => {
-  const { orientation, output: size, frameRate, container, quality } = recipe;
+  const { orientation, output: size, frameRate, container, quality, removeSound } = recipe;
   const parts = recipe.parts ?? [{ file: 0, start: 0, end: clips[0]!.info.duration }];
   const codec = await pickCodec(recipe);
   if (!codec) throw new ExportError('Your browser can’t encode this format at this size.');
@@ -65,7 +65,9 @@ export const joinWithWebCodecs: RunExport = async ({ clips, recipe, destination,
     close: () => encoder.close(),
   };
 
-  const { lane: audio, warnings } = await audioLane(clips, parts, format, output);
+  const { lane: audio, warnings } = removeSound
+    ? { lane: null, warnings: [] }
+    : await audioLane(clips, parts, format, output);
   const lanes = [video, ...(audio ? [audio] : [])] as Lane[];
 
   try {

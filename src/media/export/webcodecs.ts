@@ -37,7 +37,7 @@ export function cropOption({ source, crop }: Recipe) {
 
 /** Exports one range with the browser's own codecs, which usually run on dedicated hardware. */
 export const exportWithWebCodecs: RunExport = async ({ clips, recipe, destination, signal, onProgress }) => {
-  const { orientation, output: size, parts, frameRate, container, quality } = recipe;
+  const { orientation, output: size, parts, frameRate, container, quality, removeSound } = recipe;
   const codec = await pickCodec(recipe);
   if (!codec) throw new ExportError('Your browser can’t encode this format at this size.');
 
@@ -61,6 +61,7 @@ export const exportWithWebCodecs: RunExport = async ({ clips, recipe, destinatio
       // Copying compressed video can only start on a key frame; encoding makes the trim exact.
       forceTranscode: true,
     },
+    audio: { discard: removeSound },
     trim: parts?.[0],
     showWarnings: false,
   });
@@ -74,6 +75,8 @@ export const exportWithWebCodecs: RunExport = async ({ clips, recipe, destinatio
   signal.addEventListener('abort', () => void conversion.cancel(), { once: true });
   conversion.onProgress = onProgress;
   await conversion.execute();
+  // Sound removed on purpose needs no warning.
+  if (removeSound) return [];
   return lost.filter(({ track }) => track.type === 'audio').map(({ reason }) => lostAudioWarning(reason));
 };
 

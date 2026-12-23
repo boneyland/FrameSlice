@@ -319,6 +319,16 @@ describe('undo and redo', () => {
     expect(editor.state).toMatchObject({ container: 'webm', quality: 'low', selected: 0 });
     expect(editor.state.parts).toHaveLength(1);
   });
+  it('treats removing sound as an edit', () => {
+    const editor = new Editor(source);
+    editor.update({ removeSound: true });
+    expect(editor.recipe.removeSound).toBe(true);
+    editor.undo();
+    expect(editor.recipe.removeSound).toBe(false);
+    editor.redo();
+    editor.reset();
+    expect(editor.recipe.removeSound).toBe(false);
+  });
   it('can undo a reset', () => {
     const editor = new Editor(source);
     editor.setTrim('start', 3);

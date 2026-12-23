@@ -26,6 +26,8 @@ export type Recipe = {
   quality: Quality;
   /** Smooths grain so that still areas stay identical between frames, which WebP then doesn't store again. */
   reduceNoise: boolean;
+  /** Leaves the sound out. WebP never has any. */
+  removeSound: boolean;
 };
 
 /** `best` suits a desktop FFmpeg; `fast` keeps encoding bearable in WebAssembly. */
@@ -60,12 +62,20 @@ const encoders: Record<Container, Record<Effort, (quality: Quality) => string[]>
   },
 };
 
-/** Sound, and anything else particular to the file format. */
-const wrapping: Record<Container, string[]> = {
-  mp4: ['-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart'],
+const soundEncoders: Record<Container, string[]> = {
+  mp4: ['-c:a', 'aac', '-b:a', '192k'],
   webm: ['-c:a', 'libopus', '-b:a', '160k'],
+  webp: [],
+};
+
+/** Anything else particular to the file format. */
+const wrapping: Record<Container, string[]> = {
+  mp4: ['-movflags', '+faststart'],
+  webm: [],
   webp: ['-loop', '0'],
 };
+
+const isSilent = ({ container, removeSound }: Recipe) => removeSound || container === 'webp';
 
 const number = (value: number) => String(Number(value.toFixed(3)));
 
@@ -192,7 +202,7 @@ function inputArgs(recipe: Job, names: string[], effort: Effort): string[] {
     return [
       ...(cut ? seek(cut.start, cut.end) : []),
       ...['-i', names[cut?.file ?? 0]!],
-      ...['-map', '0:v:0', ...(recipe.container === 'webp' ? [] : ['-map', '0:a:0?'])],
+      ...['-map', '0:v:0', ...(isSilent(recipe) ? [] : ['-map', '0:a:0?'])],
       ...(filters.length ? ['-vf', filters.join(',')] : []),
     ];
   }
@@ -215,14 +225,18 @@ function inputArgs(recipe: Job, names: string[], effort: Effort): string[] {
 export function ffmpegArgs(recipe: Recipe, names: string[], output: string, effort: Effort): string[] {
   const { container, quality } = recipe;
   const animation = container === 'webp';
-  const job: Job = animation
-    ? { ...recipe, inputs: recipe.inputs.map((input) => ({ ...input, hasAudio: false })), reportFrames: effort === 'fast' }
-    : recipe;
+  const silent = isSilent(recipe);
+  const job: Job = {
+    ...recipe,
+    inputs: silent ? recipe.inputs.map((input) => ({ ...input, hasAudio: false })) : recipe.inputs,
+    reportFrames: animation && effort === 'fast',
+  };
   return [
     ...inputArgs(job, names, effort),
     ...encoders[container][effort](quality),
     // WebP assumes the colours of old standard-definition video, so it gets RGB, which can't be misread.
     ...['-pix_fmt', animation ? 'bgra' : 'yuv420p'],
+    ...(silent ? [] : soundEncoders[container]),
     ...wrapping[container],
     output,
   ];

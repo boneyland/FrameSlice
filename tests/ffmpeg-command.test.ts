@@ -12,6 +12,7 @@ const plain: Recipe = {
   container: 'mp4',
   quality: 'high',
   reduceNoise: false,
+  removeSound: false,
 };
 
 describe('filters', () => {
@@ -102,6 +103,21 @@ describe('command', () => {
     const parts = [{ file: 0, start: 1, end: 2 }, { file: 0, start: 5, end: 7 }];
     for (const order of [parts, [...parts].reverse()]) {
       expect(ffmpegArgs({ ...webp, parts: order }, ['in'], 'out', 'fast').join(' ')).not.toMatch(/a=1|\[a\]|0:a/);
+    }
+  });
+  it('leaves sound out when asked, however the parts are opened', () => {
+    const muted: Recipe = { ...plain, removeSound: true };
+    expect(ffmpegCommand(muted, ['a.mov'], 'b.mp4', 'posix')).toBe(
+      'ffmpeg -i a.mov -map 0:v:0 -c:v libx264 -crf 18 -preset medium -pix_fmt yuv420p -movflags +faststart b.mp4',
+    );
+    const early = { file: 0, start: 1, end: 2 };
+    const late = { file: 0, start: 5, end: 7 };
+    const two = { inputs: [...plain.inputs, ...plain.inputs], parts: [early, { ...late, file: 1 }] };
+    for (const container of ['mp4', 'webm'] as const) for (const effort of ['best', 'fast'] as const) {
+      for (const edit of [{ parts: [early] }, { parts: [early, late] }, { parts: [late, early] }, two]) {
+        const args = ffmpegArgs({ ...muted, ...edit, container }, ['x', 'y'], 'out', effort).join(' ');
+        expect(args).not.toMatch(/a=1|\[a\]|:a:0|anullsrc|-[cb]:a/);
+      }
     }
   });
   it('reduces noise after scaling, and only for WebP', () => {

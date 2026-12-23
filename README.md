@@ -57,6 +57,10 @@ The FFmpeg command shown in the app comes from the same code as the fallback (`s
 - **Reduce noise** evens out grain, so that still areas stay the same between frames and aren't stored again. It isn't shown in the preview.
 - Frame rates above 60 are lowered to 60, because browsers slow down animations with very short frames.
 
+## Removing sound
+
+**Remove sound** leaves the sound out of MP4 and WebM exports and the FFmpeg command, and mutes the preview. It counts as an edit, so undo and reset apply to it. WebP animations are always silent.
+
 ## Saving a frame
 
 **Save frame as PNG** saves the frame at the playhead with the crop, turns and flips applied, at the size the video would export at. It's taken from the browser's video player, not from an exported file, so it has no compression loss from exporting.

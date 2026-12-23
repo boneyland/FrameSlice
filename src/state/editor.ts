@@ -50,6 +50,8 @@ export type Edit = {
   quality: Quality;
   /** Only affects WebP. */
   reduceNoise: boolean;
+  /** Leaves the sound out of the result. */
+  removeSound: boolean;
 };
 
 export const MAX_FRAME_RATE = 120;
@@ -71,13 +73,14 @@ function untouched(source: SourceInfo, files: readonly SourceInfo[]): Edit {
     container: 'mp4',
     quality: 'high',
     reduceNoise: false,
+    removeSound: false,
   };
 }
 
 /** Whether two states hold the same edits. Selecting a part, the file format and its options don't count as edits. */
 function sameEdits(a: Edit, b: Edit): boolean {
-  const edits = ({ files, orientation, crop, ratio, resize, parts, frameRate }: Edit) =>
-    JSON.stringify([files, orientation, crop, ratio, resize, parts, frameRate]);
+  const edits = ({ files, orientation, crop, ratio, resize, parts, frameRate, removeSound }: Edit) =>
+    JSON.stringify([files, orientation, crop, ratio, resize, parts, frameRate, removeSound]);
   return edits(a) === edits(b);
 }
 
@@ -321,7 +324,7 @@ export class Editor extends Store<Edit> {
 
   /** The whole edit in the form both exporters and the FFmpeg command work from. */
   get recipe(): Recipe {
-    const { orientation, crop, frameRate, container, quality, reduceNoise } = this.state;
+    const { orientation, crop, frameRate, container, quality, reduceNoise, removeSound } = this.state;
     return {
       source: { width: this.source.width, height: this.source.height },
       inputs: this.state.files,
@@ -333,6 +336,7 @@ export class Editor extends Store<Edit> {
       container,
       quality,
       reduceNoise,
+      removeSound,
     };
   }
 

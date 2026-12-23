@@ -31,6 +31,7 @@ export class Player {
       this.#tickers.clear();
     });
     editor.subscribe((state, previous) => {
+      for (const each of this.#videos.values()) each.muted = state.removeSound;
       if (state.parts !== previous.parts) this.#part = -1;
       // Undo or removal can take away the file being shown.
       if (!state.files.includes(this.#file)) {
@@ -43,6 +44,7 @@ export class Player {
   addVideo(file: SourceInfo, video: HTMLVideoElement) {
     const { signal } = this;
     this.#videos.set(file, video);
+    video.muted = this.editor.state.removeSound;
     video.addEventListener('ended', () => video === this.video && this.#playing && this.#advance(), { signal });
     for (const type of ['play', 'pause', 'seeked', 'seeking', 'loadeddata']) {
       video.addEventListener(

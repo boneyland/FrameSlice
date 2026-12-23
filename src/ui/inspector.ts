@@ -17,6 +17,7 @@ export function mountInspector(editor: Editor, signal: AbortSignal) {
   mountSize(editor, signal);
   mountFrameRate(editor, signal);
   mountFormat(editor, signal);
+  mountSound(editor, signal);
   byId('reset').addEventListener('click', () => editor.reset(), { signal });
 }
 
@@ -164,5 +165,15 @@ function mountFormat(editor: Editor, signal: AbortSignal) {
     reduceNoise.checked = reduced;
     select.value = container;
     qualitySelect.value = quality;
+  });
+}
+
+function mountSound(editor: Editor, signal: AbortSignal) {
+  const remove = byId<HTMLInputElement>('remove-sound');
+  remove.addEventListener('change', () => editor.update({ removeSound: remove.checked }), { signal });
+  editor.subscribe(({ files, container, removeSound }) => {
+    // Nothing to remove otherwise.
+    byId('sound-section').hidden = container === 'webp' || !files.some(({ hasAudio }) => hasAudio);
+    remove.checked = removeSound;
   });
 }
