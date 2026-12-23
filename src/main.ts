@@ -5,6 +5,7 @@ import './styles/settings.css';
 
 import { ClipError, openClip, type Clip } from './media/clip';
 import { Editor, type SourceInfo } from './state/editor';
+import { loadPreferences, savePreferences } from './state/preferences';
 import { mountCommand } from './ui/command-panel';
 import { byId } from './ui/dom';
 import { mountExport } from './ui/export-panel';
@@ -39,7 +40,10 @@ async function open([file, ...rest]: File[]) {
     message.textContent = '';
 
     const clips = new Map([[clip.info, clip]]);
-    const editor = new Editor(clip.info);
+    const editor = new Editor(clip.info, loadPreferences());
+    editor.subscribe((state, previous) => {
+      if (state.container !== previous.container || state.quality !== previous.quality) savePreferences(state);
+    });
     const player = new Player(editor, video, signal);
     mountTitle(clips, editor);
     mountStage(editor, player, signal);

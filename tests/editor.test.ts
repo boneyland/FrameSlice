@@ -87,6 +87,13 @@ describe('choosing WebP', () => {
     editor.setContainer('mp4');
     expect(editor.recipe).toMatchObject({ frameRate: null, output: { width: 1920, height: 1080 } });
   });
+  it('starts the same way when remembered, with nothing to undo', () => {
+    const editor = new Editor(source, { container: 'webp', quality: 'low' });
+    expect(editor.recipe).toMatchObject({ container: 'webp', quality: 'low', frameRate: 15, output: { width: 640, height: 360 } });
+    expect(editor.canUndo).toBe(false);
+    editor.setContainer('mp4');
+    expect(editor.recipe).toMatchObject({ frameRate: null, output: { width: 1920, height: 1080 } });
+  });
   it('never enlarges a small crop by itself', () => {
     const editor = new Editor(source);
     editor.setContainer('webp');

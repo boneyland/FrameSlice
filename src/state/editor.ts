@@ -28,6 +28,7 @@ import {
   type Parts,
 } from '../core/parts';
 import { moveTrimEdge, shiftTrim, type Trim } from '../core/time';
+import type { Preferences } from './preferences';
 import { Store } from './store';
 
 export type SourceInfo = Size & { squarePixels: boolean; hasAudio: boolean; duration: number; frameRate: number };
@@ -94,8 +95,10 @@ export class Editor extends Store<Edit> {
   #autoRate = false;
 
   /** The first file sets the frame that is turned and cropped. Other files are fitted inside it. */
-  constructor(readonly source: SourceInfo) {
-    super(untouched(source, [source]));
+  constructor(readonly source: SourceInfo, preferences: Partial<Preferences> = {}) {
+    super({ ...untouched(source, [source]), ...preferences });
+    // Not through this class's own update, as there is nothing to undo yet.
+    if (this.state.container === 'webp') super.update(this.#animationDefaults(this.state));
   }
 
   override update(patch: Partial<Edit>) {
