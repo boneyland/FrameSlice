@@ -83,12 +83,18 @@
             </select>
             <div class="trim-fields">
               <label>Start <input id="trim-start-time" class="number" type="text" autocomplete="off" /></label>
-              <button id="mark-start" type="button" title="Start at the playhead (I)">Set start</button>
+              <button id="mark-start" class="icon" type="button" aria-label="Set start" title="Set start to the playhead (I)">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4H5v16h5" /><path d="M19 7.5v9L12 12z" fill="currentColor" /></svg>
+              </button>
               <label>End <input id="trim-end-time" class="number" type="text" autocomplete="off" /></label>
-              <button id="mark-end" type="button" title="End at the playhead (O)">Set end</button>
+              <button id="mark-end" class="icon" type="button" aria-label="Set end" title="Set end to the playhead (O)">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h5v16h-5" /><path d="M5 7.5v9l7-4.5z" fill="currentColor" /></svg>
+              </button>
             </div>
             <div class="part-tools">
-              <button id="split" type="button" title="Cut in two at the playhead (S)">Split</button>
+              <button id="split" class="icon" type="button" aria-label="Split" title="Split at the playhead (S)">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="6" r="3" /><circle cx="6" cy="18" r="3" /><path d="M20 4 8.1 15.9M14.5 14.5 20 20M8.1 8.1 12 12" /></svg>
+              </button>
               <button id="add-part" type="button" title="Keep another part, starting at the playhead (A)">Add part</button>
               <button id="remove-part" type="button" title="Remove the selected part (Delete)">Remove part</button>
             </div>
