@@ -77,8 +77,13 @@ The picture quality setting maps to a quality level in WebCodecs and to a CRF in
 
 Edits are always applied in the same order: rotate, mirror, crop, resize. The crop is stored in pixels of the picture as shown on screen, after rotation and flipping.
 
+## Subtitles
+
+Exports contain picture and sound only. **Find subtitles** reads the text subtitles inside the video, with FFmpeg, and saves one track as an `.srt` file timed to match the cut. Most players load it by themselves when its name matches the video's.
+
 ## Limits
 
+- Subtitles stored as pictures, as on DVDs and Blu-rays, can't be saved.
 - The preview uses the browser's video player, so the browser must be able to play the file.
 - Parts are joined in the order they appear in the video.
 - The FFmpeg fallback holds the finished file in memory, and is best for short clips, above all on phones.

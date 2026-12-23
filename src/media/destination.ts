@@ -20,28 +20,30 @@ type SavePicker = (options: {
   types: { description: string; accept: Record<string, string[]> }[];
 }) => Promise<FileSystemFileHandle>;
 
-const mimeTypes: Record<Container, string> = { mp4: 'video/mp4', webm: 'video/webm' };
+type FileType = Container | 'srt';
 
-export function exportName(sourceName: string, container: Container): string {
-  return `${sourceName.replace(/\.[^.]+$/, '')}-edited.${container}`;
+const mimeTypes: Record<FileType, string> = { mp4: 'video/mp4', webm: 'video/webm', srt: 'application/x-subrip' };
+
+export function exportName(sourceName: string, type: FileType): string {
+  return `${sourceName.replace(/\.[^.]+$/, '')}-edited.${type}`;
 }
 
 /** Must be called directly from a click. Resolves to null if the user closes the save dialog. */
-export async function chooseDestination(sourceName: string, container: Container): Promise<Destination | null> {
-  const name = exportName(sourceName, container);
+export async function chooseDestination(sourceName: string, type: FileType): Promise<Destination | null> {
+  const name = exportName(sourceName, type);
   const picker = (window as { showSaveFilePicker?: SavePicker }).showSaveFilePicker;
-  if (!picker) return download(name, mimeTypes[container]);
+  if (!picker) return download(name, mimeTypes[type]);
 
   try {
     const handle = await picker.call(window, {
       suggestedName: name,
-      types: [{ description: `${container.toUpperCase()} video`, accept: { [mimeTypes[container]]: [`.${container}`] } }],
+      types: [{ description: type === 'srt' ? 'SRT subtitles' : `${type.toUpperCase()} video`, accept: { [mimeTypes[type]]: [`.${type}`] } }],
     });
     return await fileOnDisk(handle);
   } catch (error) {
     if (error instanceof DOMException && error.name === 'AbortError') return null;
     // Some embedded pages forbid the picker; a normal download still works there.
-    if (error instanceof DOMException && error.name === 'SecurityError') return download(name, mimeTypes[container]);
+    if (error instanceof DOMException && error.name === 'SecurityError') return download(name, mimeTypes[type]);
     throw error;
   }
 }

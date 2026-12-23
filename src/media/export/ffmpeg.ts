@@ -12,7 +12,7 @@ const CHUNK = 4 * 1024 * 1024;
 
 /** Exports on the CPU with FFmpeg compiled to WebAssembly, for browsers without usable codecs of their own. */
 export const exportWithFfmpeg: RunExport = async ({ clip, recipe, destination, signal, onProgress }) => {
-  const ffmpeg = await load(signal);
+  const ffmpeg = await loadFfmpeg(signal);
   const stop = () => ffmpeg.terminate();
   signal.addEventListener('abort', stop, { once: true });
 
@@ -27,11 +27,9 @@ export const exportWithFfmpeg: RunExport = async ({ clip, recipe, destination, s
 
   try {
     signal.throwIfAborted();
-    // Mounting reads the file from disk as needed, rather than copying it all into memory.
-    await ffmpeg.createDir('/in');
-    await ffmpeg.mount('WORKERFS' as never, { blobs: [{ name: 'video', data: clip.file }] }, '/in');
+    const input = await mountInput(ffmpeg, clip.file);
     const output = `/out.${recipe.container}`;
-    const code = await ffmpeg.exec(ffmpegArgs(recipe, '/in/video', output, 'fast'));
+    const code = await ffmpeg.exec(ffmpegArgs(recipe, input, output, 'fast'));
     if (code !== 0) throw new ExportError(explain(log));
 
     const file = await ffmpeg.open(output, 'r');
@@ -53,7 +51,14 @@ export const exportWithFfmpeg: RunExport = async ({ clip, recipe, destination, s
   }
 };
 
-async function load(signal: AbortSignal): Promise<FFmpeg> {
+/** Gives FFmpeg the file, read from disk as needed rather than copied into memory. Returns its path. */
+export async function mountInput(ffmpeg: FFmpeg, file: File): Promise<string> {
+  await ffmpeg.createDir('/in');
+  await ffmpeg.mount('WORKERFS' as never, { blobs: [{ name: 'video', data: file }] }, '/in');
+  return '/in/video';
+}
+
+export async function loadFfmpeg(signal: AbortSignal): Promise<FFmpeg> {
   const threads = threadCount();
   if (threads > 1) {
     try {

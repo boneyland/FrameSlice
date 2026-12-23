@@ -12,6 +12,7 @@ import { mountFilePicker } from './ui/file-picker';
 import { mountInspector } from './ui/inspector';
 import { Player } from './ui/player';
 import { mountStage } from './ui/stage';
+import { mountSubtitles } from './ui/subtitles-panel';
 import { mountTimeline } from './ui/timeline';
 
 const video = byId<HTMLVideoElement>('video');
@@ -47,6 +48,7 @@ async function open(file: File) {
     mountStage(editor, player, opening.signal);
     mountTimeline(clip, editor, player, opening.signal);
     mountInspector(editor, opening.signal);
+    mountSubtitles(clip, editor, opening.signal);
     mountCommand(clip.file.name, editor, opening.signal);
     mountExport(clip, editor, player, opening.signal);
   } catch (error) {
