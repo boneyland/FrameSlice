@@ -4,6 +4,7 @@ import {
   getFirstEncodableAudioCodec,
   NON_PCM_AUDIO_CODECS,
   Output,
+  Quality,
   QUALITY_HIGH,
   VideoSampleSink,
   VideoSampleSource,
@@ -27,9 +28,9 @@ type Lane<T extends VideoSample | AudioSample = VideoSample | AudioSample> = {
 
 /** Exports several parts as one video with the browser's own codecs. Mediabunny's Conversion only does one range. */
 export const joinWithWebCodecs: RunExport = async ({ clip, recipe, destination, signal, onProgress }) => {
-  const { orientation, output: size, frameRate, container } = recipe;
+  const { orientation, output: size, frameRate, container, quality } = recipe;
   const parts = recipe.parts!;
-  const codec = await pickCodec(container, size);
+  const codec = await pickCodec(recipe);
   if (!codec) throw new ExportError('Your browser can’t encode this format at this size.');
 
   const format = formats[container](destination.streaming);
@@ -40,7 +41,7 @@ export const joinWithWebCodecs: RunExport = async ({ clip, recipe, destination, 
   // One encoder for all the parts, so frame rate changes run smoothly across the joins.
   const encoder = new VideoSampleSource({
     codec,
-    quality: QUALITY_HIGH,
+    quality: new Quality(quality),
     sizeChangeBehavior: 'fill',
     transform: {
       rotate: orientation.rotation,

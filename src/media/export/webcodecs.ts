@@ -3,13 +3,12 @@ import {
   getFirstEncodableVideoCodec,
   Mp4OutputFormat,
   Output,
-  QUALITY_HIGH,
+  Quality,
   WebMOutputFormat,
   type DiscardedTrack,
   type VideoCodec,
 } from 'mediabunny';
-import type { Container, Recipe } from '../../core/ffmpeg-command';
-import type { Size } from '../../core/geometry';
+import type { Recipe } from '../../core/ffmpeg-command';
 import { ExportError, type RunExport } from './types';
 
 export const formats = {
@@ -18,10 +17,10 @@ export const formats = {
   webm: () => new WebMOutputFormat(),
 };
 
-/** The codec this browser would use, or null when it can't produce this container at this size. */
-export async function pickCodec(container: Container, size: Size): Promise<VideoCodec | null> {
+/** The codec this browser would use, or null when it can't produce this container at this size and quality. */
+export async function pickCodec({ container, output, quality }: Recipe): Promise<VideoCodec | null> {
   if (typeof VideoEncoder === 'undefined') return null;
-  return getFirstEncodableVideoCodec(formats[container](false).getSupportedVideoCodecs(), size);
+  return getFirstEncodableVideoCodec(formats[container](false).getSupportedVideoCodecs(), { ...output, quality: new Quality(quality) });
 }
 
 /** The crop as Mediabunny wants it, or undefined when the whole picture is kept. */
@@ -32,8 +31,8 @@ export function cropOption({ source, crop }: Recipe) {
 
 /** Exports one range with the browser's own codecs, which usually run on dedicated hardware. */
 export const exportWithWebCodecs: RunExport = async ({ clip, recipe, destination, signal, onProgress }) => {
-  const { orientation, output: size, parts, frameRate, container } = recipe;
-  const codec = await pickCodec(container, size);
+  const { orientation, output: size, parts, frameRate, container, quality } = recipe;
+  const codec = await pickCodec(recipe);
   if (!codec) throw new ExportError('Your browser can’t encode this format at this size.');
 
   // Mediabunny applies these in the same order as the editor: rotate, mirror, crop, resize.
@@ -52,7 +51,7 @@ export const exportWithWebCodecs: RunExport = async ({ clip, recipe, destination
       fit: 'fill',
       frameRate: frameRate ?? undefined,
       codec,
-      quality: QUALITY_HIGH,
+      quality: new Quality(quality),
       // Copying compressed video can only start on a key frame; encoding makes the trim exact.
       forceTranscode: true,
     },

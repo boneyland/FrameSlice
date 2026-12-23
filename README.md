@@ -73,6 +73,8 @@ src/styles/         One stylesheet per part of the screen
 tests/              Unit tests for core and state
 ```
 
+The picture quality setting maps to a quality level in WebCodecs and to a CRF in FFmpeg. The same setting gives similar, not identical, results in each. It doesn't affect sound.
+
 Edits are always applied in the same order: rotate, mirror, crop, resize. The crop is stored in pixels of the picture as shown on screen, after rotation and flipping.
 
 ## Limits

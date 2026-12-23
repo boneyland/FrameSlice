@@ -1,4 +1,4 @@
-import type { Container } from '../core/ffmpeg-command';
+import type { Container, Quality } from '../core/ffmpeg-command';
 import type { OrientationChange, Rect } from '../core/geometry';
 import { RATIOS, type RatioKey } from '../core/ratios';
 import type { Resize } from '../core/resize';
@@ -149,5 +149,10 @@ function mountFrameRate(editor: Editor, signal: AbortSignal) {
 function mountFormat(editor: Editor, signal: AbortSignal) {
   const select = byId<HTMLSelectElement>('container');
   select.addEventListener('change', () => editor.update({ container: select.value as Container }), { signal });
-  editor.subscribe(({ container }) => (select.value = container));
+  const qualitySelect = byId<HTMLSelectElement>('quality');
+  qualitySelect.addEventListener('change', () => editor.update({ quality: qualitySelect.value as Quality }), { signal });
+  editor.subscribe(({ container, quality }) => {
+    select.value = container;
+    qualitySelect.value = quality;
+  });
 }

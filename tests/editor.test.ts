@@ -60,6 +60,12 @@ describe('editor', () => {
     expect(editor.state).toEqual(before);
     expect(editor.kept).toBeNull();
   });
+  it('keeps the format and quality on reset', () => {
+    const editor = new Editor(source);
+    editor.update({ container: 'webm', quality: 'low' });
+    editor.reset();
+    expect(editor.recipe).toMatchObject({ container: 'webm', quality: 'low' });
+  });
   it('cuts out the middle', () => {
     const editor = new Editor(source);
     editor.split(3);

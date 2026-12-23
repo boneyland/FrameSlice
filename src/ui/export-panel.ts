@@ -86,8 +86,8 @@ function mountEngineNote(clip: Clip, editor: Editor, signal: AbortSignal) {
 
   editor.subscribe(async () => {
     const { recipe } = editor;
-    const { container, output } = recipe;
-    const key = `${container} ${output.width}x${output.height}`;
+    const { container, output, quality } = recipe;
+    const key = `${container} ${output.width}x${output.height} ${quality}`;
     if (key === shown) return;
     shown = key;
     const engine = await chooseEngine(clip, recipe);

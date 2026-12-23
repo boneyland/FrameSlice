@@ -1,4 +1,4 @@
-import type { Container, Recipe } from '../core/ffmpeg-command';
+import type { Container, Quality, Recipe } from '../core/ffmpeg-command';
 import {
   changeCrop,
   changeOrientation,
@@ -31,6 +31,7 @@ export type Edit = {
   /** null keeps the source frame rate. */
   frameRate: number | null;
   container: Container;
+  quality: Quality;
 };
 
 export const MAX_FRAME_RATE = 120;
@@ -45,6 +46,7 @@ function untouched(source: SourceInfo): Edit {
     selected: 0,
     frameRate: null,
     container: 'mp4',
+    quality: 'high',
   };
 }
 
@@ -144,7 +146,7 @@ export class Editor extends Store<Edit> {
 
   /** The whole edit in the form both exporters and the FFmpeg command work from. */
   get recipe(): Recipe {
-    const { orientation, crop, frameRate, container } = this.state;
+    const { orientation, crop, frameRate, container, quality } = this.state;
     return {
       source: this.source,
       orientation,
@@ -153,11 +155,13 @@ export class Editor extends Store<Edit> {
       parts: this.kept,
       frameRate,
       container,
+      quality,
     };
   }
 
-  /** Undoes every edit. The file format isn't an edit, so it stays. */
+  /** Undoes every edit. The file format and quality aren't edits, so they stay. */
   reset() {
-    this.update({ ...untouched(this.source), container: this.state.container });
+    const { container, quality } = this.state;
+    this.update({ ...untouched(this.source), container, quality });
   }
 }

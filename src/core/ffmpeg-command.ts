@@ -3,6 +3,9 @@ import type { Parts } from './parts';
 
 export type Container = 'mp4' | 'webm';
 
+/** How the picture trades detail against file size. The names match Mediabunny's quality levels. */
+export type Quality = 'low' | 'medium' | 'high' | 'very-high';
+
 /** Everything FFmpeg needs to know to repeat an edit. */
 export type Recipe = {
   /** Size as displayed, with square pixels. */
@@ -14,19 +17,25 @@ export type Recipe = {
   parts: Parts | null;
   frameRate: number | null;
   container: Container;
+  quality: Quality;
 };
 
 /** `best` suits a desktop FFmpeg; `fast` keeps encoding bearable in WebAssembly. */
 export type Effort = 'best' | 'fast';
 
-const encoders: Record<Container, Record<Effort, string[]>> = {
+/** Lower CRFs keep more detail, on a different scale for each encoder. */
+const encoders: Record<Container, Record<Effort, (quality: Quality) => string[]>> = {
   mp4: {
-    best: ['-c:v', 'libx264', '-crf', '18', '-preset', 'medium'],
-    fast: ['-c:v', 'libx264', '-crf', '21', '-preset', 'veryfast'],
+    best: (quality) => ['-c:v', 'libx264', '-crf', { low: '28', medium: '23', high: '18', 'very-high': '14' }[quality], '-preset', 'medium'],
+    fast: (quality) => ['-c:v', 'libx264', '-crf', { low: '31', medium: '26', high: '21', 'very-high': '17' }[quality], '-preset', 'veryfast'],
   },
   webm: {
-    best: ['-c:v', 'libvpx-vp9', '-crf', '28', '-b:v', '0', '-row-mt', '1'],
-    fast: ['-c:v', 'libvpx', '-crf', '12', '-b:v', '6M', '-deadline', 'realtime', '-cpu-used', '5'],
+    best: (quality) => ['-c:v', 'libvpx-vp9', '-crf', { low: '44', medium: '36', high: '28', 'very-high': '20' }[quality], '-b:v', '0', '-row-mt', '1'],
+    fast: (quality) => {
+      // VP8 treats the bitrate as a ceiling, so it has to rise along with the quality.
+      const [crf, ceiling] = { low: ['30', '1500k'], medium: ['20', '3M'], high: ['12', '6M'], 'very-high': ['6', '12M'] }[quality] as [string, string];
+      return ['-c:v', 'libvpx', '-crf', crf, '-b:v', ceiling, '-deadline', 'realtime', '-cpu-used', '5'];
+    },
   },
 };
 
@@ -102,7 +111,7 @@ function streamArgs(recipe: Recipe): string[] {
 }
 
 export function ffmpegArgs(recipe: Recipe, input: string, output: string, effort: Effort): string[] {
-  const { parts, container } = recipe;
+  const { parts, container, quality } = recipe;
   const start = parts?.[0]?.start ?? 0;
   const end = parts?.at(-1)?.end ?? 0;
   return [
@@ -110,7 +119,7 @@ export function ffmpegArgs(recipe: Recipe, input: string, output: string, effort
     ...(parts ? ['-ss', number(start), '-t', number(end - start)] : []),
     ...['-i', input],
     ...streamArgs(recipe),
-    ...encoders[container][effort],
+    ...encoders[container][effort](quality),
     ...['-pix_fmt', 'yuv420p'],
     ...audio[container],
     output,

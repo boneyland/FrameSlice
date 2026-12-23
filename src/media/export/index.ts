@@ -10,8 +10,8 @@ export { ExportError } from './types';
 export type Engine = { kind: 'webcodecs'; codec: string } | { kind: 'ffmpeg'; threads: number };
 
 /** Uses the browser's own codecs when they can do the job, and FFmpeg on the CPU when they can't. */
-export async function chooseEngine(clip: Clip, { container, output }: Recipe): Promise<Engine> {
-  const codec = clip.decodable ? await pickCodec(container, output) : null;
+export async function chooseEngine(clip: Clip, recipe: Recipe): Promise<Engine> {
+  const codec = clip.decodable ? await pickCodec(recipe) : null;
   return codec ? { kind: 'webcodecs', codec } : { kind: 'ffmpeg', threads: threadCount() };
 }
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ffmpegCommand, quote, videoFilters, type Recipe } from '../src/core/ffmpeg-command';
+import { ffmpegArgs, ffmpegCommand, quote, videoFilters, type Recipe } from '../src/core/ffmpeg-command';
 
 const plain: Recipe = {
   source: { width: 1280, height: 720, squarePixels: true, hasAudio: true },
@@ -9,6 +9,7 @@ const plain: Recipe = {
   parts: null,
   frameRate: null,
   container: 'mp4',
+  quality: 'high',
 };
 
 describe('filters', () => {
@@ -58,6 +59,16 @@ describe('command', () => {
     );
     const silent = { ...plain, parts, source: { ...plain.source, hasAudio: false } };
     expect(ffmpegCommand(silent, 'a.mov', 'b.mp4', 'posix')).toContain("[v0][v1]concat=n=2:v=1:a=0[v]' -map '[v]' -c:v");
+  });
+  it('lowers the CRF as quality rises', () => {
+    for (const container of ['mp4', 'webm'] as const) for (const effort of ['best', 'fast'] as const) {
+      const crfs = (['low', 'medium', 'high', 'very-high'] as const).map((quality) => {
+        const args = ffmpegArgs({ ...plain, container, quality }, 'in', 'out', effort);
+        return Number(args[args.indexOf('-crf') + 1]);
+      });
+      expect(crfs).toEqual([...crfs].sort((a, b) => b - a));
+      expect(new Set(crfs).size).toBe(4);
+    }
   });
   it('keeps awkward file names safe', () => {
     expect(quote("it's $(x).mp4", 'posix')).toBe(`'it'\\''s $(x).mp4'`);
