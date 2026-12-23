@@ -1,7 +1,7 @@
 import { fileOf } from '../core/parts';
 import { formatTime } from '../core/time';
 import type { Editor, SourceInfo } from '../state/editor';
-import { byId, onDrag } from './dom';
+import { byId, cover, onDrag } from './dom';
 import type { Player } from './player';
 
 /** Stills drawn for each file. */
@@ -100,12 +100,4 @@ export function mountSequence(
   list.replaceChildren();
   editor.subscribe(draw);
   return draw;
-}
-
-/** Fills the thumbnail with the still, cutting off whatever doesn't fit. */
-function cover(thumb: HTMLCanvasElement, still: HTMLCanvasElement) {
-  const scale = Math.max(thumb.width / still.width, thumb.height / still.height);
-  const width = still.width * scale;
-  const height = still.height * scale;
-  thumb.getContext('2d')!.drawImage(still, (thumb.width - width) / 2, (thumb.height - height) / 2, width, height);
 }

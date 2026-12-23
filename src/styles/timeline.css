@@ -113,6 +113,15 @@
   font-weight: 500;
 }
 
+/* Padded so that scrolling doesn't cut off the handles and the playhead's knob, without moving the track. */
+#track-scroll {
+  margin: -18px -19px -5px;
+  padding: 18px 19px 5px;
+  overflow: auto hidden;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+}
+
 #track {
   --start: 0%;
   --end: 100%;
@@ -171,6 +180,15 @@
   min-width: 0;
   height: 100%;
   object-fit: cover;
+}
+
+#film[data-zoomed] .strip canvas:not(.tile) {
+  display: none;
+}
+
+.strip .tile {
+  position: absolute;
+  top: 0;
 }
 
 .cut,

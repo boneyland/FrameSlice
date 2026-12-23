@@ -1,13 +1,13 @@
 import { formatTime, parseTime, type Trim } from '../core/time';
 import { fileOf, totalLength } from '../core/parts';
 import type { Clip } from '../media/clip';
-import { filmstrip } from '../media/filmstrip';
 import type { Editor, SourceInfo } from '../state/editor';
 import { byId, onDrag, onKeyRelease, showValue } from './dom';
+import { mountFilm } from './film';
 import type { Player } from './player';
-import { mountSequence, STILLS } from './sequence';
+import { mountSequence } from './sequence';
+import { mountZoom } from './zoom';
 
-const STILL_HEIGHT = 96;
 /** How far, in pixels, the pointer moves before a press on a part becomes a drag. */
 const DRAG_THRESHOLD = 4;
 
@@ -26,6 +26,17 @@ export function mountTimeline(clips: ReadonlyMap<SourceInfo, Clip>, editor: Edit
   const timeAt = (event: PointerEvent) => {
     const { left, width } = track.getBoundingClientRect();
     return ((event.clientX - left) / width) * editor.duration;
+  };
+
+  const view = mountZoom(editor, () => player.time, signal);
+  let shownTime = player.time;
+  /** Off while a part is dragged, as the view then follows the pointer. */
+  let following = true;
+  /** Keeps the playhead in sight as it moves, but leaves the view alone when it doesn't. */
+  const follow = () => {
+    const { time, playing } = player;
+    if (following && time !== shownTime) view.reveal(time, playing);
+    shownTime = time;
   };
 
   const edges = (['start', 'end'] as const).map((edge) => ({
@@ -71,6 +82,7 @@ export function mountTimeline(clips: ReadonlyMap<SourceInfo, Clip>, editor: Edit
   const showTime = () => {
     playhead.style.left = percent(player.time);
     clock.textContent = formatTime(player.time);
+    follow();
     updateButtons();
     playButton.dataset.playing = String(player.playing);
     playButton.setAttribute('aria-label', player.playing ? 'Pause' : 'Play');
@@ -147,13 +159,18 @@ export function mountTimeline(clips: ReadonlyMap<SourceInfo, Clip>, editor: Edit
         if (!dragging && Math.abs(move.clientX - down.clientX) < DRAG_THRESHOLD) return;
         if (!dragging) editor.beginStep();
         dragging = true;
+        following = false;
         film.toggleAttribute('data-grabbing', true);
-        editor.shiftPart(timeAt(move) - grabbedAt);
+        const { start } = editor.trim;
+        const pointer = timeAt(move);
+        editor.shiftPart(pointer - grabbedAt);
         player.seek(editor.trim.start, fileOf(editor.spans, editor.trim));
+        if (editor.trim.start !== start) view.reveal(pointer);
       };
     },
     () => {
       film.removeAttribute('data-grabbing');
+      following = true;
       editor.endStep();
     },
   );
@@ -187,6 +204,9 @@ export function mountTimeline(clips: ReadonlyMap<SourceInfo, Clip>, editor: Edit
       else if (event.key === 'o') setEdge('end', player.time);
       else if (event.key === 's') editor.split(player.time);
       else if (event.key === 'a') editor.add(player.time);
+      else if (event.key === '+' || event.key === '=') view.zoomIn();
+      else if (event.key === '-') view.zoomOut();
+      else if (event.key === '0') view.fit();
       else if (event.key === '[') editor.movePart(editor.state.selected - 1);
       else if (event.key === ']') editor.movePart(editor.state.selected + 1);
       else if (event.key === 'Delete' || event.key === 'Backspace') editor.removePart();
@@ -198,53 +218,5 @@ export function mountTimeline(clips: ReadonlyMap<SourceInfo, Clip>, editor: Edit
 
   const stills = new Map<SourceInfo, HTMLCanvasElement[]>();
   const drawSequence = mountSequence(editor, player, stills, signal);
-  mountFilm(clips, editor, stills, drawSequence, signal);
-}
-
-/** One strip of stills for each file, as wide as the file is long. `onStill` runs as each still becomes ready. */
-function mountFilm(
-  clips: ReadonlyMap<SourceInfo, Clip>,
-  editor: Editor,
-  stills: Map<SourceInfo, HTMLCanvasElement[]>,
-  onStill: () => void,
-  signal: AbortSignal,
-) {
-  const film = byId('film');
-  const strips = new Map<SourceInfo, HTMLElement>();
-  let drawing = Promise.resolve();
-
-  const strip = (file: SourceInfo) => {
-    const known = strips.get(file);
-    if (known) return known;
-    const clip = clips.get(file)!;
-    const element = document.createElement('div');
-    element.className = 'strip';
-    // Shares below 1 in total wouldn't fill the track.
-    element.style.flexGrow = String(file.duration * 1000);
-    element.dataset.name = clip.file.name;
-    strips.set(file, element);
-    const ready: HTMLCanvasElement[] = [];
-    stills.set(file, ready);
-    // One file at a time, to go easy on memory.
-    drawing = drawing.then(async () => {
-      try {
-        for await (const still of filmstrip(clip, STILLS, STILL_HEIGHT, signal)) {
-          if (signal.aborted) return;
-          element.append(still);
-          ready.push(still);
-          onStill();
-        }
-      } catch (error) {
-        // The strip is decoration; trimming works without it.
-        if (!signal.aborted) console.warn('Could not draw the filmstrip', error);
-      }
-    });
-    return element;
-  };
-
-  editor.subscribe(({ files }, previous) => {
-    if (files === previous.files && film.contains(strips.get(files[0]!) ?? null)) return;
-    film.replaceChildren(...files.map(strip));
-    film.toggleAttribute('data-named', files.length > 1);
-  });
+  mountFilm(clips, editor, view, stills, drawSequence, signal);
 }

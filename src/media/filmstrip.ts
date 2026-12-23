@@ -1,9 +1,11 @@
 import { CanvasSink } from 'mediabunny';
 import type { Clip } from './clip';
 
-/** Evenly spaced stills for the timeline, yielded as they become ready. */
-export function filmstrip(clip: Clip, count: number, height: number, signal: AbortSignal): AsyncGenerator<HTMLCanvasElement> {
-  const times = Array.from({ length: count }, (_, i) => ((i + 0.5) / count) * clip.info.duration);
+/** The middles of `count` equal stretches. */
+export const evenTimes = (duration: number, count: number) => Array.from({ length: count }, (_, i) => ((i + 0.5) / count) * duration);
+
+/** Stills for the timeline at the given times, in ascending order, yielded as they become ready. null where there is no frame. */
+export function filmstrip(clip: Clip, times: number[], height: number, signal: AbortSignal): AsyncGenerator<HTMLCanvasElement | null> {
   return clip.decodable ? decoded(clip, times, height) : captured(clip, times, height, signal);
 }
 
@@ -11,7 +13,7 @@ async function* decoded(clip: Clip, times: number[], height: number) {
   const sink = new CanvasSink(clip.track, { height });
   const first = await clip.track.getFirstTimestamp();
   for await (const still of sink.canvasesAtTimestamps(times.map((time) => Math.max(first, time)))) {
-    if (still) yield still.canvas as HTMLCanvasElement;
+    yield still && (still.canvas as HTMLCanvasElement);
   }
 }
 

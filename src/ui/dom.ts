@@ -58,3 +58,11 @@ export function onDrag(
 export function onKeyRelease(element: HTMLElement, signal: AbortSignal, end: () => void) {
   for (const type of ['keyup', 'blur']) element.addEventListener(type, end, { signal });
 }
+
+/** Fills the canvas with the still, cutting off whatever doesn't fit. */
+export function cover(canvas: HTMLCanvasElement, still: HTMLCanvasElement) {
+  const scale = Math.max(canvas.width / still.width, canvas.height / still.height);
+  const width = still.width * scale;
+  const height = still.height * scale;
+  canvas.getContext('2d')!.drawImage(still, (canvas.width - width) / 2, (canvas.height - height) / 2, width, height);
+}

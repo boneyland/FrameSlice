@@ -88,14 +88,21 @@
               <button id="add-part" type="button" title="Keep another part, starting at the playhead (A)">Add part</button>
               <button id="remove-part" type="button" title="Remove the selected part (Delete)">Remove part</button>
             </div>
+            <div class="part-tools" role="group" aria-label="Timeline zoom">
+              <button id="zoom-out" type="button" aria-label="Zoom out" title="Zoom out (-)">−</button>
+              <button id="zoom-fit" type="button" title="Show the whole track (0)">Fit</button>
+              <button id="zoom-in" type="button" aria-label="Zoom in" title="Zoom in (+, or Ctrl and the mouse wheel)">+</button>
+            </div>
             <span class="length">Length <b id="clip-length" class="number"></b></span>
           </div>
-          <div id="track">
-            <div id="film"></div>
-            <div id="segments"></div>
-            <div id="playhead"></div>
-            <div id="trim-start" class="trim-handle" role="slider" tabindex="0" aria-label="Start of part"></div>
-            <div id="trim-end" class="trim-handle" role="slider" tabindex="0" aria-label="End of part"></div>
+          <div id="track-scroll">
+            <div id="track">
+              <div id="film"></div>
+              <div id="segments"></div>
+              <div id="playhead"></div>
+              <div id="trim-start" class="trim-handle" role="slider" tabindex="0" aria-label="Start of part"></div>
+              <div id="trim-end" class="trim-handle" role="slider" tabindex="0" aria-label="End of part"></div>
+            </div>
           </div>
           <div id="sequence" hidden>
             <span id="sequence-label">Play order</span>

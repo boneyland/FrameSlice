@@ -79,10 +79,16 @@ The menu beside the clock plays the preview at 0.25× to 4×. It isn't an edit: 
 | S | Split the part at the playhead |
 | A | Add a part at the playhead, where footage was removed |
 | [ / ] | Play the selected part earlier / later |
+| + / - | Zoom the track in / out |
+| 0 | Show the whole track |
 | Delete | Remove the selected part |
 | Ctrl+Z (Mac: Cmd+Z) | Undo |
 | Ctrl+Shift+Z or Ctrl+Y (Mac: Cmd+Shift+Z) | Redo |
 | Arrows, with the crop box focused | Move the crop by 1 px (Shift: 10 px) |
+
+## Zooming the track
+
+Use the buttons above the track, the `+` and `-` keys, or Ctrl (Mac: Cmd) and the mouse wheel, to stretch the track for finer trims. The buttons and keys zoom in on the playhead, and the wheel on the pointer. Scroll sideways to look around. The view follows the playhead as it moves.
 
 ## Moving a part
 
