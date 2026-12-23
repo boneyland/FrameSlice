@@ -25,6 +25,7 @@ type FileType = Container | 'srt' | 'png';
 const mimeTypes: Record<FileType, string> = {
   mp4: 'video/mp4',
   webm: 'video/webm',
+  webp: 'image/webp',
   srt: 'application/x-subrip',
   png: 'image/png',
 };
@@ -32,6 +33,7 @@ const mimeTypes: Record<FileType, string> = {
 const descriptions: Record<FileType, string> = {
   mp4: 'MP4 video',
   webm: 'WEBM video',
+  webp: 'WebP animation',
   srt: 'SRT subtitles',
   png: 'PNG image',
 };

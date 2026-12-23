@@ -19,7 +19,7 @@ import { totalLength, type Cut } from '../../core/parts';
 import type { Clip } from '../clip';
 import { convertedAudio, joinedAudio, joinedVideo, type AudioShape } from './retime';
 import { ExportError, type RunExport } from './types';
-import { cropOption, formats, lostAudioWarning, pickCodec } from './webcodecs';
+import { cropOption, lostAudioWarning, outputFormat, pickCodec } from './webcodecs';
 
 /** One output track: where its samples come from, and the encoder they go to. */
 type Lane<T extends VideoSample | AudioSample = VideoSample | AudioSample> = {
@@ -35,7 +35,7 @@ export const joinWithWebCodecs: RunExport = async ({ clips, recipe, destination,
   const codec = await pickCodec(recipe);
   if (!codec) throw new ExportError('Your browser can’t encode this format at this size.');
 
-  const format = formats[container](destination.streaming);
+  const format = outputFormat(container, destination.streaming);
   const output = new Output({ format, target: destination.target });
   const { creationTime: _, ...tags } = await clips[0]!.input.getMetadataTags();
   output.setMetadataTags(tags);

@@ -77,6 +77,31 @@ describe('parts', () => {
   });
 });
 
+describe('choosing WebP', () => {
+  it('starts small, and goes back when left', () => {
+    const editor = new Editor(source);
+    editor.setContainer('webp');
+    expect(editor.recipe).toMatchObject({ frameRate: 15, output: { width: 640, height: 360 } });
+    editor.reset();
+    expect(editor.recipe).toMatchObject({ frameRate: 15, output: { width: 640, height: 360 } });
+    editor.setContainer('mp4');
+    expect(editor.recipe).toMatchObject({ frameRate: null, output: { width: 1920, height: 1080 } });
+  });
+  it('never enlarges a small crop by itself', () => {
+    const editor = new Editor(source);
+    editor.setContainer('webp');
+    editor.setCrop({ x: 0, y: 0, width: 200, height: 100 });
+    expect(editor.output).toEqual({ width: 200, height: 100 });
+  });
+  it('keeps what was already chosen', () => {
+    const editor = new Editor(source);
+    editor.update({ frameRate: 15, resize: { mode: 'short', side: 720 } });
+    editor.setContainer('webp');
+    editor.setContainer('webm');
+    expect(editor.recipe).toMatchObject({ frameRate: 15, output: { width: 1280, height: 720 } });
+  });
+});
+
 describe('editor', () => {
   it('turns crop, ratio and size together', () => {
     const editor = new Editor(source);

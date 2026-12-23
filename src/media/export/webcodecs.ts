@@ -8,19 +8,25 @@ import {
   type DiscardedTrack,
   type VideoCodec,
 } from 'mediabunny';
-import type { Recipe } from '../../core/ffmpeg-command';
+import type { Container, Recipe } from '../../core/ffmpeg-command';
 import { ExportError, type RunExport } from './types';
 
-export const formats = {
+const formats = {
   // Streaming to disk can't move the index to the front afterwards, so it stays at the end there.
   mp4: (streaming: boolean) => new Mp4OutputFormat({ fastStart: streaming ? false : 'in-memory' }),
   webm: () => new WebMOutputFormat(),
 };
 
+export function outputFormat(container: Container, streaming: boolean) {
+  if (container === 'webp') throw new ExportError('Your browser can’t make WebP animations itself.');
+  return formats[container](streaming);
+}
+
 /** The codec this browser would use, or null when it can't produce this container at this size and quality. */
 export async function pickCodec({ container, output, quality }: Recipe): Promise<VideoCodec | null> {
-  if (typeof VideoEncoder === 'undefined') return null;
-  return getFirstEncodableVideoCodec(formats[container](false).getSupportedVideoCodecs(), { ...output, quality: new Quality(quality) });
+  // Browsers have no encoder for animated WebP.
+  if (container === 'webp' || typeof VideoEncoder === 'undefined') return null;
+  return getFirstEncodableVideoCodec(outputFormat(container, false).getSupportedVideoCodecs(), { ...output, quality: new Quality(quality) });
 }
 
 /** The crop as Mediabunny wants it, or undefined when the whole picture is kept. */
@@ -38,7 +44,7 @@ export const exportWithWebCodecs: RunExport = async ({ clips, recipe, destinatio
   // Mediabunny applies these in the same order as the editor: rotate, mirror, crop, resize.
   const conversion = await Conversion.init({
     input: clips[0]!.input,
-    output: new Output({ format: formats[container](destination.streaming), target: destination.target }),
+    output: new Output({ format: outputFormat(container, destination.streaming), target: destination.target }),
     tracks: 'primary',
     video: {
       rotate: orientation.rotation,

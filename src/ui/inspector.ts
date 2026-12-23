@@ -1,7 +1,7 @@
 import type { Container, Quality } from '../core/ffmpeg-command';
 import type { OrientationChange, Rect } from '../core/geometry';
 import { RATIOS, type RatioKey } from '../core/ratios';
-import type { Resize } from '../core/resize';
+import { toEven, type Resize } from '../core/resize';
 import { MAX_FRAME_RATE, type Editor } from '../state/editor';
 import { byId, onNumber, showValue } from './dom';
 
@@ -95,14 +95,16 @@ function mountSize(editor: Editor, signal: AbortSignal) {
     { signal },
   );
 
-  editor.subscribe(({ resize }) => {
+  editor.subscribe(({ resize, crop }) => {
     const { output } = editor;
     showValue(width, output.width);
     showValue(height, output.height);
     lock.checked = resize.mode !== 'exact';
     const isPreset = resize.mode === 'crop' || resize.mode === 'short';
+    const unscaled = output.width === toEven(crop.width) && output.height === toEven(crop.height);
+    const asCrop = resize.mode === 'crop' || (resize.mode === 'short' && resize.auto && unscaled);
     custom.hidden = isPreset;
-    preset.value = resize.mode === 'crop' ? 'crop' : resize.mode === 'short' ? String(resize.side) : 'custom';
+    preset.value = asCrop ? 'crop' : resize.mode === 'short' ? String(resize.side) : 'custom';
   });
 }
 
@@ -152,10 +154,14 @@ function mountFrameRate(editor: Editor, signal: AbortSignal) {
 
 function mountFormat(editor: Editor, signal: AbortSignal) {
   const select = byId<HTMLSelectElement>('container');
-  select.addEventListener('change', () => editor.update({ container: select.value as Container }), { signal });
+  select.addEventListener('change', () => editor.setContainer(select.value as Container), { signal });
   const qualitySelect = byId<HTMLSelectElement>('quality');
   qualitySelect.addEventListener('change', () => editor.update({ quality: qualitySelect.value as Quality }), { signal });
-  editor.subscribe(({ container, quality }) => {
+  const reduceNoise = byId<HTMLInputElement>('reduce-noise');
+  reduceNoise.addEventListener('change', () => editor.update({ reduceNoise: reduceNoise.checked }), { signal });
+  editor.subscribe(({ container, quality, reduceNoise: reduced }) => {
+    byId('webp-options').hidden = container !== 'webp';
+    reduceNoise.checked = reduced;
     select.value = container;
     qualitySelect.value = quality;
   });

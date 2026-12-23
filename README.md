@@ -45,7 +45,17 @@ The two FFmpeg engines are about 33 MB each, and a browser downloads one only if
 
 The choice is made for each export, so a browser that gains WebCodecs starts using it by itself. WebM uses VP8 rather than VP9 in the FFmpeg fallback, because it encodes faster.
 
+Animated WebP always uses FFmpeg, because browsers have no encoder for it.
+
 The FFmpeg command shown in the app comes from the same code as the fallback (`src/core/ffmpeg-command.ts`), but with slower, higher-quality settings.
+
+## Animated WebP
+
+**WebP animation** makes a silent, looping picture for use like a GIF. Each frame stores only what changed since the one before, so clips with a still background come out much smaller than shaky or grainy ones.
+
+- Choosing it sets 15 fps and 360p, unless you had already chosen a frame rate or size. Both can be changed, and switching back to a video format restores them.
+- **Reduce noise** evens out grain, so that still areas stay the same between frames and aren't stored again. It isn't shown in the preview.
+- Frame rates above 60 are lowered to 60, because browsers slow down animations with very short frames.
 
 ## Saving a frame
 

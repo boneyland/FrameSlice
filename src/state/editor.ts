@@ -48,9 +48,15 @@ export type Edit = {
   frameRate: number | null;
   container: Container;
   quality: Quality;
+  /** Only affects WebP. */
+  reduceNoise: boolean;
 };
 
 export const MAX_FRAME_RATE = 120;
+
+/** What animations start out with, as they grow large quickly. */
+const ANIMATION_RATE = 15;
+const ANIMATION_SIDE = 360;
 
 function untouched(source: SourceInfo, files: readonly SourceInfo[]): Edit {
   return {
@@ -64,10 +70,11 @@ function untouched(source: SourceInfo, files: readonly SourceInfo[]): Edit {
     frameRate: null,
     container: 'mp4',
     quality: 'high',
+    reduceNoise: false,
   };
 }
 
-/** Whether two states hold the same edits. Selecting a part, the file format and quality don't count as edits. */
+/** Whether two states hold the same edits. Selecting a part, the file format and its options don't count as edits. */
 function sameEdits(a: Edit, b: Edit): boolean {
   const edits = ({ files, orientation, crop, ratio, resize, parts, frameRate }: Edit) =>
     JSON.stringify([files, orientation, crop, ratio, resize, parts, frameRate]);
@@ -80,6 +87,8 @@ export class Editor extends Store<Edit> {
   #future: Edit[] = [];
   /** The state before the step in progress, such as a drag. */
   #stepStart: Edit | null = null;
+  /** Whether the frame rate was lowered by choosing WebP, not by the user. */
+  #autoRate = false;
 
   /** The first file sets the frame that is turned and cropped. Other files are fitted inside it. */
   constructor(readonly source: SourceInfo) {
@@ -133,8 +142,8 @@ export class Editor extends Store<Edit> {
     const next = from.pop();
     if (!next) return;
     to.push(this.state);
-    const { container, quality } = this.state;
-    super.update({ ...next, container, quality });
+    const { container, quality, reduceNoise } = this.state;
+    super.update({ ...next, container, quality, reduceNoise });
   }
 
   /** Size of the whole picture as currently turned. */
@@ -215,6 +224,29 @@ export class Editor extends Store<Edit> {
     this.update({ files, parts, selected: this.state.parts.length });
   }
 
+  /** WebP starts out small and at a low frame rate, unless those were already chosen. Leaving it undoes that. */
+  setContainer(container: Container) {
+    const { container: before, frameRate, resize } = this.state;
+    if (container === before) return;
+    if (container === 'webp') {
+      this.update({ container, ...this.#animationDefaults(this.state) });
+    } else {
+      const patch: Partial<Edit> = { container };
+      if (this.#autoRate && frameRate === ANIMATION_RATE) patch.frameRate = null;
+      if (resize.mode === 'short' && resize.auto) patch.resize = { mode: 'crop' };
+      this.#autoRate = false;
+      this.update(patch);
+    }
+  }
+
+  #animationDefaults({ frameRate, resize }: Edit): Pick<Edit, 'frameRate' | 'resize'> {
+    this.#autoRate = frameRate === null && this.frameRate > ANIMATION_RATE;
+    return {
+      frameRate: this.#autoRate ? ANIMATION_RATE : frameRate,
+      resize: resize.mode === 'crop' ? { mode: 'short', side: ANIMATION_SIDE, auto: true } : resize,
+    };
+  }
+
   setTrim(edge: keyof Trim, time: number) {
     const { parts, selected } = this.state;
     this.update({ parts: replaceParts(parts, selected, 1, moveTrimEdge(this.trim, edge, time, this.trimLimits)) });
@@ -289,7 +321,7 @@ export class Editor extends Store<Edit> {
 
   /** The whole edit in the form both exporters and the FFmpeg command work from. */
   get recipe(): Recipe {
-    const { orientation, crop, frameRate, container, quality } = this.state;
+    const { orientation, crop, frameRate, container, quality, reduceNoise } = this.state;
     return {
       source: { width: this.source.width, height: this.source.height },
       inputs: this.state.files,
@@ -300,12 +332,14 @@ export class Editor extends Store<Edit> {
       frameRate,
       container,
       quality,
+      reduceNoise,
     };
   }
 
-  /** Undoes every edit, but keeps the files. The file format and quality aren't edits, so they stay. */
+  /** Undoes every edit, but keeps the files. The file format and its options aren't edits, so they stay. */
   reset() {
-    const { files, container, quality } = this.state;
-    this.update({ ...untouched(this.source, files), container, quality });
+    const { files, container, quality, reduceNoise } = this.state;
+    const fresh = { ...untouched(this.source, files), container, quality, reduceNoise };
+    this.update(container === 'webp' ? { ...fresh, ...this.#animationDefaults(fresh) } : fresh);
   }
 }

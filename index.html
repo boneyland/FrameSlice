@@ -164,7 +164,12 @@
             <select id="container" aria-label="File format">
               <option value="mp4">MP4</option>
               <option value="webm">WebM</option>
+              <option value="webp">WebP animation</option>
             </select>
+            <div id="webp-options" hidden>
+              <label class="check"><input id="reduce-noise" type="checkbox" /> Reduce noise</label>
+              <p class="note">Makes grainy clips smaller. Fine detail softens, and faint movement may leave trails.</p>
+            </div>
             <p id="engine-note" class="note" hidden></p>
           </section>
 

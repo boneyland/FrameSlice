@@ -1,7 +1,8 @@
 import { fitInside, type Orientation, type Rect, type Size } from './geometry';
 import type { Cut } from './parts';
 
-export type Container = 'mp4' | 'webm';
+/** WebP is an animation without sound, for use like a GIF. */
+export type Container = 'mp4' | 'webm' | 'webp';
 
 /** How the picture trades detail against file size. The names match Mediabunny's quality levels. */
 export type Quality = 'low' | 'medium' | 'high' | 'very-high';
@@ -23,10 +24,20 @@ export type Recipe = {
   frameRate: number | null;
   container: Container;
   quality: Quality;
+  /** Smooths grain so that still areas stay identical between frames, which WebP then doesn't store again. */
+  reduceNoise: boolean;
 };
 
 /** `best` suits a desktop FFmpeg; `fast` keeps encoding bearable in WebAssembly. */
 export type Effort = 'best' | 'fast';
+
+/** `reportFrames` logs the time of every frame, for encoders that write nothing until the end. */
+type Job = Recipe & { reportFrames?: boolean };
+
+/** Browsers slow down animations whose frames are very short. */
+const MAX_WEBP_RATE = 60;
+
+const webpQuality: Record<Quality, string> = { low: '40', medium: '60', high: '75', 'very-high': '90' };
 
 /** Lower CRFs keep more detail, on a different scale for each encoder. */
 const encoders: Record<Container, Record<Effort, (quality: Quality) => string[]>> = {
@@ -42,11 +53,18 @@ const encoders: Record<Container, Record<Effort, (quality: Quality) => string[]>
       return ['-c:v', 'libvpx', '-crf', crf, '-b:v', ceiling, '-deadline', 'realtime', '-cpu-used', '5'];
     },
   },
+  // Unlike plain libwebp, libwebp_anim only stores what changed since the frame before.
+  webp: {
+    best: (quality) => ['-c:v', 'libwebp_anim', '-quality', webpQuality[quality], '-compression_level', '6'],
+    fast: (quality) => ['-c:v', 'libwebp_anim', '-quality', webpQuality[quality], '-compression_level', '4'],
+  },
 };
 
-const audio: Record<Container, string[]> = {
+/** Sound, and anything else particular to the file format. */
+const wrapping: Record<Container, string[]> = {
   mp4: ['-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart'],
   webm: ['-c:a', 'libopus', '-b:a', '160k'],
+  webp: ['-loop', '0'],
 };
 
 const number = (value: number) => String(Number(value.toFixed(3)));
@@ -65,10 +83,13 @@ function fitFilters(input: RecipeInput, frame: Size): string[] {
 }
 
 /** Same order as everywhere else in the app: rotate, mirror, crop, resize. FFmpeg applies rotation metadata itself. */
-export function videoFilters({ source, inputs, orientation, crop, output, frameRate }: Recipe): string[] {
+export function videoFilters(job: Job): string[] {
+  const { source, inputs, orientation, crop, output, frameRate, container } = job;
   const filters: string[] = [];
   // Joining files with different rates leaves FFmpeg without one, and it would guess.
-  const rate = frameRate ?? (inputs.length > 1 ? Math.max(...inputs.map((input) => input.frameRate)) : null);
+  const highest = Math.max(...inputs.map((input) => input.frameRate));
+  let rate = frameRate ?? (inputs.length > 1 ? highest : null);
+  if (container === 'webp' && (rate ?? highest) > MAX_WEBP_RATE) rate = MAX_WEBP_RATE;
   if (rate !== null) filters.push(`fps=${number(rate)}`);
   // Several files have to match before they can be joined, so that's done by then.
   if (inputs.length === 1) filters.push(...fitFilters(inputs[0]!, source));
@@ -92,11 +113,14 @@ export function videoFilters({ source, inputs, orientation, crop, output, frameR
   }
   // Otherwise scaling records a pixel shape that undoes any stretching on playback.
   if (filters.some((filter) => filter.startsWith('scale'))) filters.push('setsar=1');
+  // Last, as scaling afterwards would make still areas differ again. The high numbers steady them over time.
+  if (container === 'webp' && job.reduceNoise) filters.push('hqdn3d=4:3:30:30');
+  if (job.reportFrames) filters.push('showinfo=checksum=0');
   return filters;
 }
 
 /** Joins cuts whose streams have been prepared, given the label of each, then applies the picture edits. */
-function concat(recipe: Recipe, pads: string[], hasAudio: boolean): string[] {
+function concat(recipe: Job, pads: string[], hasAudio: boolean): string[] {
   const filters = videoFilters(recipe);
   return [
     `${pads.join('')}concat=n=${recipe.parts!.length}:v=1:a=${hasAudio ? 1 : 0}${filters.length ? '[joined]' : '[v]'}${hasAudio ? '[a]' : ''}`,
@@ -105,7 +129,7 @@ function concat(recipe: Recipe, pads: string[], hasAudio: boolean): string[] {
 }
 
 /** Cuts the parts out of one input and joins them. Times count from the start of the first part. */
-function splitGraph(recipe: Recipe, parts: readonly Cut[]): string {
+function splitGraph(recipe: Job, parts: readonly Cut[]): string {
   const { hasAudio } = recipe.inputs[0]!;
   const origin = parts[0]!.start;
   const cut = (kind: 'v' | 'a') => {
@@ -125,7 +149,7 @@ function splitGraph(recipe: Recipe, parts: readonly Cut[]): string {
 }
 
 /** Joins parts that are each an input of their own, already cut to length. */
-function inputsGraph(recipe: Recipe, parts: readonly Cut[]): string {
+function inputsGraph(recipe: Job, parts: readonly Cut[]): string {
   const { inputs, source } = recipe;
   const hasAudio = inputs.some((input) => input.hasAudio);
   const prepared: string[] = [];
@@ -159,7 +183,7 @@ function opensEachPart({ inputs, parts }: Recipe): boolean {
 export const openInputs = (recipe: Recipe) => (opensEachPart(recipe) ? recipe.parts!.length : 1);
 
 /** Opens the files, picks their streams and filters them. */
-function inputArgs(recipe: Recipe, names: string[], effort: Effort): string[] {
+function inputArgs(recipe: Job, names: string[], effort: Effort): string[] {
   const { parts, inputs } = recipe;
   // Before -i, so FFmpeg jumps to the start rather than decoding up to it. Still frame-exact when encoding.
   if (!parts || parts.length === 1) {
@@ -168,7 +192,7 @@ function inputArgs(recipe: Recipe, names: string[], effort: Effort): string[] {
     return [
       ...(cut ? seek(cut.start, cut.end) : []),
       ...['-i', names[cut?.file ?? 0]!],
-      ...['-map', '0:v:0', '-map', '0:a:0?'],
+      ...['-map', '0:v:0', ...(recipe.container === 'webp' ? [] : ['-map', '0:a:0?'])],
       ...(filters.length ? ['-vf', filters.join(',')] : []),
     ];
   }
@@ -190,11 +214,16 @@ function inputArgs(recipe: Recipe, names: string[], effort: Effort): string[] {
 /** `names` are the paths of the recipe's inputs. */
 export function ffmpegArgs(recipe: Recipe, names: string[], output: string, effort: Effort): string[] {
   const { container, quality } = recipe;
+  const animation = container === 'webp';
+  const job: Job = animation
+    ? { ...recipe, inputs: recipe.inputs.map((input) => ({ ...input, hasAudio: false })), reportFrames: effort === 'fast' }
+    : recipe;
   return [
-    ...inputArgs(recipe, names, effort),
+    ...inputArgs(job, names, effort),
     ...encoders[container][effort](quality),
-    ...['-pix_fmt', 'yuv420p'],
-    ...audio[container],
+    // WebP assumes the colours of old standard-definition video, so it gets RGB, which can't be misread.
+    ...['-pix_fmt', animation ? 'bgra' : 'yuv420p'],
+    ...wrapping[container],
     output,
   ];
 }

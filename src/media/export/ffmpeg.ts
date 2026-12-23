@@ -16,14 +16,22 @@ export const exportWithFfmpeg: RunExport = async ({ clips, recipe, destination, 
   const stop = () => ffmpeg.terminate();
   signal.addEventListener('abort', stop, { once: true });
 
+  const length = recipe.parts ? totalLength(recipe.parts) : clips[0]!.info.duration;
+  const report = (seconds: number) => onProgress(Math.min(Math.max(seconds / length, 0), 1) || 0);
+  const animation = recipe.container === 'webp';
   const log: string[] = [];
   ffmpeg.on('log', ({ message }) => {
+    // Animations are only written at the end, so their progress comes from the frames going in.
+    if (animation && message.includes('showinfo')) {
+      const time = /pts_time:([\d.]+)/.exec(message)?.[1];
+      if (time) report(Number(time));
+      return;
+    }
     log.push(message);
     if (log.length > 40) log.shift();
   });
-  const length = recipe.parts ? totalLength(recipe.parts) : clips[0]!.info.duration;
   // "time" is how much output has been written, in microseconds.
-  ffmpeg.on('progress', ({ time }) => onProgress(Math.min(Math.max(time / 1e6 / length, 0), 1) || 0));
+  if (!animation) ffmpeg.on('progress', ({ time }) => report(time / 1e6));
 
   try {
     signal.throwIfAborted();

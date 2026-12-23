@@ -1,4 +1,5 @@
 import { openInputs, type Recipe } from '../core/ffmpeg-command';
+import { totalLength } from '../core/parts';
 import { formatTime } from '../core/time';
 import type { Clip } from '../media/clip';
 import { chooseDestination, type Destination } from '../media/destination';
@@ -116,6 +117,9 @@ export function mountExport(clips: ReadonlyMap<SourceInfo, Clip>, editor: Editor
   window.addEventListener('beforeunload', (event) => current && event.preventDefault(), { signal });
 }
 
+/** In seconds. Longer animations are better off as videos. */
+const LONG_ANIMATION = 15;
+
 /** Says so when the export will be slower, or less widely playable, than usual. */
 function mountEngineNote(clips: ReadonlyMap<SourceInfo, Clip>, editor: Editor, signal: AbortSignal) {
   const note = byId('engine-note');
@@ -125,19 +129,25 @@ function mountEngineNote(clips: ReadonlyMap<SourceInfo, Clip>, editor: Editor, s
     const used = files.map((file) => clips.get(file)!);
     const { recipe } = editor;
     const { container, output, quality } = recipe;
-    const key = `${container} ${output.width}x${output.height} ${quality} ${used.every(({ decodable }) => decodable)} ${openInputs(recipe)}`;
+    const length = recipe.parts ? totalLength(recipe.parts) : editor.duration;
+    const long = container === 'webp' && length > LONG_ANIMATION;
+    const key = `${container} ${long} ${output.width}x${output.height} ${quality} ${used.every(({ decodable }) => decodable)} ${openInputs(recipe)}`;
     if (key === shown) return;
     shown = key;
     const engine = await chooseEngine(used, recipe);
     if (signal.aborted || key !== shown) return;
-    note.textContent = describe(engine, recipe);
+    note.textContent = describe(engine, recipe, long);
     note.hidden = !note.textContent;
   });
 }
 
-function describe(engine: Engine, { container }: Recipe): string {
+function describe(engine: Engine, { container }: Recipe, long: boolean): string {
   if (engine.kind === 'ffmpeg') {
     const threads = engine.threads > 1 ? `${engine.threads} threads` : 'one thread';
+    if (container === 'webp') {
+      const warning = long ? ' It suits short clips: one this long will be slow to make, and a large file.' : '';
+      return `A looping animation without sound, for use like a GIF. Made with FFmpeg, which downloads about 35 MB first.${warning}`;
+    }
     return `This browser can’t do this conversion itself, so FFmpeg will run on your processor, using ${threads}. It’s slower, and downloads about 35 MB first.`;
   }
   if (container === 'mp4' && engine.codec !== 'avc') {

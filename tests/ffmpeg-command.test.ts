@@ -11,6 +11,7 @@ const plain: Recipe = {
   frameRate: null,
   container: 'mp4',
   quality: 'high',
+  reduceNoise: false,
 };
 
 describe('filters', () => {
@@ -92,6 +93,27 @@ describe('command', () => {
       expect(crfs).toEqual([...crfs].sort((a, b) => b - a));
       expect(new Set(crfs).size).toBe(4);
     }
+  });
+  it('makes silent, looping WebP animations', () => {
+    const webp: Recipe = { ...plain, container: 'webp', frameRate: 15 };
+    expect(ffmpegCommand(webp, ['a.mov'], 'b.webp', 'posix')).toBe(
+      'ffmpeg -i a.mov -map 0:v:0 -vf fps=15 -c:v libwebp_anim -quality 75 -compression_level 6 -pix_fmt bgra -loop 0 b.webp',
+    );
+    const parts = [{ file: 0, start: 1, end: 2 }, { file: 0, start: 5, end: 7 }];
+    for (const order of [parts, [...parts].reverse()]) {
+      expect(ffmpegArgs({ ...webp, parts: order }, ['in'], 'out', 'fast').join(' ')).not.toMatch(/a=1|\[a\]|0:a/);
+    }
+  });
+  it('reduces noise after scaling, and only for WebP', () => {
+    const output = { width: 640, height: 360 };
+    const noisy: Recipe = { ...plain, output, reduceNoise: true };
+    expect(videoFilters({ ...noisy, container: 'webp' })).toEqual(['scale=640:360', 'setsar=1', 'hqdn3d=4:3:30:30']);
+    expect(videoFilters(noisy)).toEqual(['scale=640:360', 'setsar=1']);
+  });
+  it('caps the frame rate of WebP', () => {
+    const inputs = [{ ...plain.inputs[0]!, frameRate: 120 }];
+    expect(videoFilters({ ...plain, inputs, container: 'webp' })).toEqual(['fps=60']);
+    expect(videoFilters({ ...plain, inputs })).toEqual([]);
   });
   it('keeps awkward file names safe', () => {
     expect(quote("it's $(x).mp4", 'posix')).toBe(`'it'\\''s $(x).mp4'`);
