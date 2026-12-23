@@ -63,7 +63,7 @@ The FFmpeg command shown in the app comes from the same code as the fallback (`s
 
 **WebP animation** makes a silent, looping picture for use like a GIF. Each frame stores only what changed since the one before, so clips with a still background come out much smaller than shaky or grainy ones.
 
-- Choosing it sets 15 fps and 360p, unless you had already chosen a frame rate or size. Both can be changed, and switching back to a video format restores them.
+- Choosing it sets 15 fps and 360p, unless you had already chosen a frame rate or size. Both can be changed. Switching back to a video format restores them, unless you have chosen your own by then. Switching formats isn't a step for undo.
 - **Reduce noise** evens out grain, so that still areas stay the same between frames and aren't stored again. It isn't shown in the preview.
 - Frame rates above 60 are lowered to 60, because browsers slow down animations with very short frames.
 
@@ -77,7 +77,7 @@ The menu beside the clock plays the preview at 0.25× to 4×. It isn't an edit: 
 
 ## Unsaved edits
 
-Closing or reloading the page, or opening another video, asks first if there are edits that haven't been exported. The file format, and joining files by opening them together, don't count as edits. Edits aren't stored, so they can't be brought back after that. Some browsers, mostly on phones, close pages without asking.
+Closing or reloading the page, or opening another video, asks first if there are edits that haven't been exported. The file format, the size and frame rate that come with it, and joining files by opening them together, don't count as edits. Edits aren't stored, so they can't be brought back after that. Some browsers, mostly on phones, close pages without asking.
 
 ## Custom crop ratios
 

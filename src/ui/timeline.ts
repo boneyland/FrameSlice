@@ -29,14 +29,17 @@ export function mountTimeline(clips: ReadonlyMap<SourceInfo, Clip>, editor: Edit
   };
 
   const view = mountZoom(editor, () => player.time, signal);
-  let shownTime = player.time;
+  /** By file, as the time on the track also changes when files before it come and go. */
+  const position = () => ({ file: player.file, time: player.video.currentTime });
+  let shown = position();
   /** Off while a part is dragged, as the view then follows the pointer. */
   let following = true;
   /** Keeps the playhead in sight as it moves, but leaves the view alone when it doesn't. */
   const follow = () => {
-    const { time, playing } = player;
-    if (following && time !== shownTime) view.reveal(time, playing);
-    shownTime = time;
+    const now = position();
+    const moved = now.file !== shown.file || now.time !== shown.time;
+    shown = now;
+    if (following && moved) view.reveal(player.time, player.playing);
   };
 
   const edges = (['start', 'end'] as const).map((edge) => ({
@@ -173,7 +176,7 @@ export function mountTimeline(clips: ReadonlyMap<SourceInfo, Clip>, editor: Edit
       film.removeAttribute('data-grabbing');
       if (!following) {
         // The last seek may not have been reported yet, and mustn't move the view once it is.
-        shownTime = player.time;
+        shown = position();
         following = true;
       }
       editor.endStep();
@@ -200,7 +203,7 @@ export function mountTimeline(clips: ReadonlyMap<SourceInfo, Clip>, editor: Edit
     'keydown',
     (event) => {
       const target = event.target as HTMLElement;
-      if (target.closest('input, select, [inert]') || event.ctrlKey || event.metaKey || event.altKey) return;
+      if (target.closest('input, select, textarea, [inert]') || event.ctrlKey || event.metaKey || event.altKey) return;
       if (byId('workspace').inert) return;
       // Caps Lock makes them capitals.
       const letter = event.key.toLowerCase();

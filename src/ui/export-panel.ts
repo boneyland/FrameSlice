@@ -52,6 +52,7 @@ export function mountExport(clips: ReadonlyMap<SourceInfo, Clip>, editor: Editor
     setBusy(true);
     try {
       const { state, recipe } = editor;
+      const markSaved = editor.beginSave();
       const used = state.files.map((file) => clips.get(file)!);
       // First, because browsers only open a save dialog directly after a click.
       destination = await chooseDestination(used[0]!.file.name, recipe.container);
@@ -75,8 +76,7 @@ export function mountExport(clips: ReadonlyMap<SourceInfo, Clip>, editor: Editor
       });
       job.signal.throwIfAborted();
       const bytes = await destination.finish();
-      // Not the current state, as files that were still being added may have joined the track since.
-      editor.markSaved(state);
+      markSaved();
       say([`Saved ${destination.name} (${formatBytes(bytes)}).`, ...warnings].join(' '));
     } catch (error) {
       await destination?.discard();

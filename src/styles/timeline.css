@@ -137,8 +137,9 @@
     place-items: center;
     position: relative;
     height: 32px;
-    margin-top: -35px;
-    margin-bottom: 3px;
+    /* Above the scrollbar, for laptops that have a mouse as well. */
+    margin-top: calc(-35px - var(--scrollbar, 0px));
+    margin-bottom: calc(3px + var(--scrollbar, 0px));
     border-radius: var(--radius);
     background: var(--control);
     color: var(--muted);

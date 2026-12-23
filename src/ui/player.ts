@@ -48,6 +48,15 @@ export class Player {
     video.muted = this.editor.state.removeSound;
     video.playbackRate = this.#speed;
     video.addEventListener('ended', () => video === this.video && this.#playing && this.#advance(), { signal });
+    video.addEventListener(
+      'error',
+      () => {
+        if (video !== this.video) return;
+        this.pause();
+        this.#notify();
+      },
+      { signal },
+    );
     for (const type of ['play', 'pause', 'seeked', 'seeking', 'loadeddata']) {
       video.addEventListener(
         type,

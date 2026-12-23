@@ -3,16 +3,18 @@ import { clamp, type Size } from './geometry';
 /**
  * How the cropped picture is scaled.
  * - crop:  same size as the crop box
- * - short: shorter side set to a preset such as 720; proportions kept. `auto` means the app chose it, and never enlarges
+ * - short: shorter side set to a preset such as 720; proportions kept
  * - width / height: one side typed in; proportions kept
  * - exact: both sides typed in; the picture stretches to fit
+ *
+ * `auto` means the app chose it, to suit the file format. Such a size never enlarges.
  */
 export type Resize =
-  | { mode: 'crop' }
+  | { mode: 'crop'; auto?: boolean }
   | { mode: 'short'; side: number; auto?: boolean }
-  | { mode: 'width'; width: number }
-  | { mode: 'height'; height: number }
-  | { mode: 'exact'; width: number; height: number };
+  | { mode: 'width'; width: number; auto?: undefined }
+  | { mode: 'height'; height: number; auto?: undefined }
+  | { mode: 'exact'; width: number; height: number; auto?: undefined };
 
 export const MAX_SIDE = 7680;
 

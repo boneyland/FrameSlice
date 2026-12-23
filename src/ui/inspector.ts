@@ -91,7 +91,7 @@ function mountSize(editor: Editor, signal: AbortSignal) {
   const height = byId<HTMLInputElement>('size-height');
   const lock = byId<HTMLInputElement>('size-lock');
   const custom = preset.querySelector<HTMLOptionElement>('option[value="custom"]')!;
-  const setResize = (resize: Resize) => editor.update({ resize });
+  const setResize = (resize: Resize) => editor.setResize(resize);
 
   preset.addEventListener(
     'change',
@@ -151,7 +151,7 @@ function mountFrameRate(editor: Editor, signal: AbortSignal) {
     () => {
       custom = select.value === 'custom';
       const rate = custom ? Math.min(Math.round(editor.frameRate) || 30, MAX_FRAME_RATE) : Number(select.value);
-      editor.update({ frameRate: select.value === 'source' ? null : rate });
+      editor.setFrameRate(select.value === 'source' ? null : rate);
       if (custom) input.select();
     },
     { signal },
@@ -159,7 +159,7 @@ function mountFrameRate(editor: Editor, signal: AbortSignal) {
   onNumber(
     input,
     signal,
-    (value) => editor.update({ frameRate: Math.min(value, MAX_FRAME_RATE) }),
+    (value) => editor.setFrameRate(Math.min(value, MAX_FRAME_RATE)),
     () => (input.value = String(editor.state.frameRate ?? '')),
   );
 

@@ -1,4 +1,5 @@
 import { clamp } from '../core/geometry';
+import { fileAt } from '../core/parts';
 import type { Trim } from '../core/time';
 import { maxZoom } from '../core/zoom';
 import type { Editor } from '../state/editor';
@@ -28,6 +29,7 @@ export type TrackView = {
 export function mountZoom(editor: Editor, playheadTime: () => number, signal: AbortSignal): TrackView {
   const scroller = byId('track-scroll');
   const track = byId('track');
+  const timeline = byId('timeline');
   const zoomInButton = byId<HTMLButtonElement>('zoom-in');
   const zoomOutButton = byId<HTMLButtonElement>('zoom-out');
   const fitButton = byId<HTMLButtonElement>('zoom-fit');
@@ -35,8 +37,9 @@ export function mountZoom(editor: Editor, playheadTime: () => number, signal: Ab
   let zoom = 1;
   /** The width last laid out for, and the time that was at its left edge. */
   let laidOut = { width: 0, start: 0 };
-  /** The length of the track that `zoom` was chosen for. */
-  let duration = editor.duration;
+  /** The files that `zoom` was chosen for, and the length of the track they made. */
+  let { files } = editor.state;
+  let { duration, spans } = editor;
 
   const room = () => Math.max(1, scroller.clientWidth - 2 * MARGIN);
   const limit = () => maxZoom(editor.duration, room());
@@ -54,6 +57,8 @@ export function mountZoom(editor: Editor, playheadTime: () => number, signal: Ab
     laidOut = { width: room(), start: timeAt(scroller.scrollLeft) };
     zoomInButton.disabled = zoom >= limit();
     scroller.toggleAttribute('data-zoomed', zoom > 1);
+    // Keeps the strip to swipe on clear of it. Some browsers draw it over the content instead, taking no room.
+    timeline.style.setProperty('--scrollbar', `${scroller.offsetHeight - scroller.clientHeight}px`);
     zoomOutButton.disabled = fitButton.disabled = zoom <= 1;
     for (const listener of listeners) listener();
   };
@@ -76,12 +81,23 @@ export function mountZoom(editor: Editor, playheadTime: () => number, signal: Ab
     refresh();
   };
 
-  /** Keeps the scale and the stretch on screen when files come and go, unless the whole track is shown. */
+  /** Where footage that was at `time` lies now that files have come or gone. If it's gone, what came after it. */
+  const relocate = (time: number) => {
+    const index = fileAt(spans, time);
+    const next = files.findIndex((file, i) => i >= index && editor.state.files.includes(file));
+    if (next < 0) return editor.duration;
+    const { start } = editor.spans[editor.state.files.indexOf(files[next]!)]!;
+    return next === index ? start + time - spans[index]!.start : start;
+  };
+
+  /** Keeps the scale and the footage on screen when files come and go, unless the whole track is shown. */
   const keepScale = () => {
-    if (duration === editor.duration) return;
+    if (files === editor.state.files) return;
     const wanted = zoom === 1 ? 1 : (zoom * editor.duration) / duration;
-    duration = editor.duration;
-    layOut(wanted, laidOut.start);
+    const start = relocate(laidOut.start);
+    ({ files } = editor.state);
+    ({ duration, spans } = editor);
+    layOut(wanted, start);
   };
 
   const anchor = () => {

@@ -18,8 +18,9 @@ function offline(): Plugin {
     generateBundle(_, bundle) {
       const built = Object.keys(bundle).filter((file) => file !== 'index.html');
       const engines = built.filter((file) => file.endsWith('.wasm'));
+      // Hidden files, such as .DS_Store, get there by accident, and many hosts don't serve them.
+      const all = readdirSync('public').filter((file) => !file.startsWith('.'));
       // Files for the host, such as _headers, aren't served.
-      const all = readdirSync('public');
       const fixed = all.filter((file) => !file.startsWith('_'));
       const app = ['./', ...fixed, ...built.filter((file) => !engines.includes(file))];
 
@@ -32,14 +33,20 @@ function offline(): Plugin {
       for (const file of all) hash.update(readFileSync(`public/${file}`));
       // Saved files keep the headers they came with, so new headers need a new version too. The app's version number is
       // for hosts whose headers are set somewhere else.
-      hash.update(readFileSync('render.yaml'));
-      hash.update(JSON.parse(readFileSync('package.json', 'utf8')).version);
+      const headersHash = createHash('sha256')
+        .update(readFileSync('public/_headers'))
+        .update(readFileSync('render.yaml'))
+        .update(JSON.parse(readFileSync('package.json', 'utf8')).version)
+        .digest('hex')
+        .slice(0, 12);
+      hash.update(headersHash);
 
       this.emitFile({
         type: 'asset',
         fileName: 'service-worker.js',
         source: source
           .replace('__VERSION__', hash.digest('hex').slice(0, 12))
+          .replace('__HEADERS__', headersHash)
           .replace('__APP__', JSON.stringify(app))
           .replace('__ENGINES__', JSON.stringify(engines)),
       });

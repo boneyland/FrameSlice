@@ -1,9 +1,16 @@
 import { totalLength, type Parts } from './parts';
+import type { Trim } from './time';
 
 export type Cue = { start: number; end: number; text: string };
 
 /** What a cut leaves of a line is dropped below this many seconds, as it would only flash past. */
 const FLASH = 0.1;
+
+/** Whether enough of a line is left to show. */
+function lasts(left: Trim, whole: Trim): boolean {
+  const shown = left.end - left.start;
+  return shown > 0.0005 && shown >= Math.min(FLASH, whole.end - whole.start) - 0.0005;
+}
 
 const TIMING = /^(\d+):(\d\d):(\d\d)[,.](\d{3}) --> (\d+):(\d\d):(\d\d)[,.](\d{3})/;
 
@@ -36,10 +43,7 @@ export function retimeCues(cues: Cue[], parts: Parts): Cue[] {
       if (last && from + shift - last.end < 0.0005) last.end = to + shift;
       else pieces.push({ start: from + shift, end: to + shift, text });
     });
-    return pieces.filter((piece) => {
-      const shown = piece.end - piece.start;
-      return shown > 0.0005 && shown >= Math.min(FLASH, end - start) - 0.0005;
-    });
+    return pieces.filter((piece) => lasts(piece, { start, end }));
   });
   return moved.sort((a, b) => a.start - b.start);
 }
@@ -48,10 +52,10 @@ export type CueTrack = { language: string | null; title: string | null; cues: Cu
 
 /**
  * Lines up the subtitles of several files, so that one track can run through them all. Tracks go together when they
- * have the same language, and the same place among their file's tracks in that language. `offsets` says where each file
- * starts on the track.
+ * have the same language, and the same place among their file's tracks in that language. `spans` says where each file
+ * lies on the track. Lines that run past the end of their file are cut there, so they don't show over the next one.
  */
-export function joinTracks(files: CueTrack[][], offsets: number[]): CueTrack[] {
+export function joinTracks(files: CueTrack[][], spans: Parts): CueTrack[] {
   const joined = new Map<string, CueTrack>();
   files.forEach((tracks, file) => {
     const seen = new Map<string, number>();
@@ -62,8 +66,12 @@ export function joinTracks(files: CueTrack[][], offsets: number[]): CueTrack[] {
       const key = `${name} ${nth}`;
       const track = joined.get(key) ?? { language, title, cues: [] };
       joined.set(key, track);
-      const offset = offsets[file]!;
-      track.cues.push(...cues.map(({ start, end, text }) => ({ start: start + offset, end: end + offset, text })));
+      const span = spans[file]!;
+      for (const { start, end, text } of cues) {
+        const whole = { start: start + span.start, end: end + span.start };
+        const left = { start: whole.start, end: Math.min(whole.end, span.end) };
+        if (lasts(left, whole)) track.cues.push({ ...left, text });
+      }
     }
   });
   return [...joined.values()];

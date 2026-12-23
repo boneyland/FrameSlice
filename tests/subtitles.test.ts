@@ -34,12 +34,17 @@ describe('retiming', () => {
   });
   it('runs matching tracks through several files', () => {
     const track = (language: string | null, text: string) => ({ language, title: null, cues: [{ start: 1, end: 2, text }] });
-    const joined = joinTracks([[track('eng', 'a'), track('eng', 'signs')], [], [track('fre', 'c'), track('eng', 'b')]], [0, 10, 20]);
+    const joined = joinTracks([[track('eng', 'a'), track('eng', 'signs')], [], [track('fre', 'c'), track('eng', 'b')]], [{ start: 0, end: 10 }, { start: 10, end: 20 }, { start: 20, end: 30 }]);
     expect(joined.map(({ language, cues }) => [language, ...cues.map(({ start, text }) => `${start} ${text}`)])).toEqual([
       ['eng', '1 a', '21 b'],
       ['eng', '1 signs'],
       ['fre', '21 c'],
     ]);
+  });
+  it('cuts lines off at the end of their file', () => {
+    const cues = [[9, 12], [9.95, 12], [11, 12]].map(([start, end]) => ({ start: start!, end: end!, text: 'x' }));
+    const [track] = joinTracks([[{ language: null, title: null, cues }], []], [{ start: 0, end: 10 }, { start: 10, end: 20 }]);
+    expect(track!.cues).toEqual([{ start: 9, end: 10, text: 'x' }]);
   });
   it('drops what would only flash past, unless it was that short to begin with', () => {
     expect(at(2.95, 5)).toEqual([]);

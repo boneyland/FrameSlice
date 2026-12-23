@@ -29,7 +29,7 @@ export function mountSubtitles(clips: ReadonlyMap<SourceInfo, Clip>, editor: Edi
     const { files } = editor.state;
     const results = files.map((file) => known.get(file));
     const complete = results.every((result) => result !== undefined);
-    tracks = complete ? joinTracks(results.map((result) => result.tracks), editor.spans.map(({ start }) => start)) : [];
+    tracks = complete ? joinTracks(results.map((result) => result.tracks), editor.spans) : [];
     find.hidden = tracks.length > 0;
     found.hidden = tracks.length === 0;
     if (!complete) return say(intro);

@@ -84,8 +84,18 @@ async function open([file, ...rest]: File[]) {
   }
 }
 
+/** Goes back to the open video when another takes too long to open. */
+function cancelOpening() {
+  loading.abort();
+  // The file that was opening mustn't unlock anything later on.
+  loading = new AbortController();
+  setLocked(false);
+  byId('add-status').textContent = '';
+}
+
 /** Keeps the open video from being edited or exported while another is opening. */
 function setLocked(on: boolean) {
+  byId('cancel-open').hidden = !on;
   for (const id of ['workspace', 'settings', 'export-bar', 'open-another', 'add-videos']) byId(id).inert = on;
 }
 
@@ -119,9 +129,7 @@ async function add(
   status.dataset.tone = problems.length ? 'error' : 'info';
   status.textContent = problems.join(' ');
   if (added.length === 0) return;
-  const unedited = opening && !editor.hasUnsavedEdits;
-  editor.addFiles(added);
-  if (unedited) editor.markSaved();
+  editor.addFiles(added, opening);
   player.pause();
   player.seek(editor.trim.start);
 }
@@ -162,11 +170,27 @@ function loadVideo(file: File, signal: AbortSignal): Promise<HTMLVideoElement> {
       unload();
       reject(error);
     };
-    video.addEventListener('loadeddata', () => resolve(video), { once: true, signal });
-    video.addEventListener('error', () => fail(new ClipError('Your browser can’t play this video, so it can’t be previewed here.')), { once: true, signal });
+    let loaded = false;
+    video.addEventListener('loadeddata', () => ((loaded = true), resolve(video)), { once: true, signal });
+    video.addEventListener(
+      'error',
+      () => {
+        if (loaded) reportBroken(file, video);
+        else fail(new ClipError('Your browser can’t play this video, so it can’t be previewed here.'));
+      },
+      { signal },
+    );
     signal.addEventListener('abort', () => reject(signal.reason), { once: true });
     video.src = url;
   });
+}
+
+/** For a video that opened, but then turned out to be damaged further on. */
+function reportBroken(file: File, video: HTMLVideoElement) {
+  console.error(video.error);
+  const status = byId('add-status');
+  status.dataset.tone = 'error';
+  status.textContent = `Your browser couldn’t play the rest of ${file.name}, so its preview has stopped. The file may be damaged. Your edits are still here, and you can try exporting them.`;
 }
 
 /** The names of the files, and what the result starts out from. */
@@ -184,6 +208,7 @@ function mountTitle(clips: ReadonlyMap<SourceInfo, Clip>, editor: Editor) {
   });
 }
 
+byId('cancel-open').addEventListener('click', cancelOpening);
 mountFilePicker(open, (files) => addToSession(files));
 
 // Only in builds, as it would get in the way of the development server.

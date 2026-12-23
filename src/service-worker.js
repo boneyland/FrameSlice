@@ -6,11 +6,13 @@ const VERSION = '__VERSION__';
 const APP = __APP__;
 /** Large, so each is saved once an export or a subtitle search has needed it. */
 const ENGINES = __ENGINES__;
+/** Changes with the headers the host sends. The names of the engines don't, and saved ones keep their old headers. */
+const HEADERS = '__HEADERS__';
 
 // With the address, as copies of the app on one host share their storage.
 const PREFIX = `video-cropper:${self.registration.scope}:`;
 const APP_CACHE = `${PREFIX}app-${VERSION}`;
-const ENGINE_CACHE = `${PREFIX}engines`;
+const ENGINE_CACHE = `${PREFIX}engines-${HEADERS}`;
 
 const absolute = (path) => new URL(path, self.registration.scope).href;
 const home = absolute('./');
@@ -28,7 +30,7 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(
     (async () => {
       for (const name of await caches.keys()) {
-        if (name.startsWith(`${PREFIX}app-`) && name !== APP_CACHE) await caches.delete(name);
+        if (name.startsWith(PREFIX) && name !== APP_CACHE && name !== ENGINE_CACHE) await caches.delete(name);
       }
       const cache = await caches.open(ENGINE_CACHE);
       for (const request of await cache.keys()) if (!engines.has(request.url)) await cache.delete(request);
@@ -44,6 +46,7 @@ self.addEventListener('fetch', (event) => {
   if (request.mode === 'navigate') {
     if (url === home || url === `${home}index.html`) event.respondWith(page(request));
   } else if (engines.has(url)) event.respondWith(engine(event, url));
+  else if (request.destination === 'worker' && app.has(url)) event.respondWith(worker(request, url));
   else if (app.has(url)) event.respondWith(saved(APP_CACHE, url).then((response) => response ?? fetch(request)));
 });
 
@@ -60,10 +63,26 @@ async function page(request) {
   }
 }
 
+/**
+ * Browsers refuse a worker whose headers don't match the page's. As the page comes from the host, its workers do too,
+ * or headers added by the host would stop FFmpeg for as long as an older version is saved.
+ */
+async function worker(request, url) {
+  try {
+    const response = await fetch(url, { cache: 'reload' });
+    // Once a file is gone, some hosts send the page in its place.
+    if (response.ok && !response.headers.get('Content-Type')?.includes('html')) return response;
+  } catch {
+    // Offline.
+  }
+  return (await saved(APP_CACHE, url)) ?? fetch(request);
+}
+
 async function engine(event, url) {
   const known = await saved(ENGINE_CACHE, url);
   if (known) return known;
-  const response = await fetch(url);
+  // Past the browser's own cache, which could still hold one with older headers.
+  const response = await fetch(url, { cache: 'reload' });
   if (response.ok) {
     const copy = response.clone();
     // Without enough room, FFmpeg still works, but only online.

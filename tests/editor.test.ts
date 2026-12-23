@@ -107,7 +107,8 @@ describe('choosing WebP', () => {
   });
   it('keeps what was already chosen', () => {
     const editor = new Editor(source);
-    editor.update({ frameRate: 15, resize: { mode: 'short', side: 720 } });
+    editor.setFrameRate(15);
+    editor.setResize({ mode: 'short', side: 720 });
     editor.setContainer('webp');
     editor.setContainer('webm');
     expect(editor.recipe).toMatchObject({ frameRate: 15, output: { width: 1280, height: 720 } });
@@ -356,7 +357,7 @@ describe('unsaved edits', () => {
     expect(editor.hasUnsavedEdits).toBe(false);
     editor.setTrim('end', 5);
     expect(editor.hasUnsavedEdits).toBe(true);
-    editor.markSaved();
+    editor.beginSave()();
     expect(editor.hasUnsavedEdits).toBe(false);
     editor.undo();
     expect(editor.hasUnsavedEdits).toBe(true);
@@ -378,7 +379,7 @@ describe('what counts as unsaved', () => {
     const editor = new Editor(source);
     editor.setContainer('webp');
     expect(editor.hasUnsavedEdits).toBe(false);
-    editor.update({ frameRate: 24 });
+    editor.setFrameRate(24);
     expect(editor.hasUnsavedEdits).toBe(true);
     const remembered = new Editor(source, { container: 'webp' });
     remembered.setContainer('mp4');
@@ -390,17 +391,84 @@ describe('what counts as unsaved', () => {
   it('tells apart files with the same properties', () => {
     const editor = new Editor(source);
     editor.addFiles([{ ...source }]);
-    editor.markSaved();
+    editor.beginSave()();
     editor.removePart();
     editor.addFiles([{ ...source }]);
     expect(editor.hasUnsavedEdits).toBe(true);
   });
   it('includes files that joined after the exported state', () => {
     const editor = new Editor(source);
-    const { state } = editor;
+    const markSaved = editor.beginSave();
     editor.addFiles([{ ...source }]);
-    editor.markSaved(state);
+    markSaved();
     expect(editor.hasUnsavedEdits).toBe(true);
+  });
+});
+
+describe('choices made in WebP', () => {
+  it('count as unsaved, even when they match a default', () => {
+    const change = (make: (editor: Editor) => void) => {
+      const editor = new Editor(source, { container: 'webp' });
+      make(editor);
+      return editor;
+    };
+    const rate = change((editor) => (editor.setFrameRate(24), editor.setFrameRate(15)));
+    expect(rate.hasUnsavedEdits).toBe(true);
+    rate.setContainer('mp4');
+    expect(rate.recipe.frameRate).toBe(15);
+    const original = change((editor) => editor.setFrameRate(null));
+    expect(original.hasUnsavedEdits).toBe(true);
+    expect(original.recipe.frameRate).toBeNull();
+    const full = change((editor) => editor.setResize({ mode: 'crop' }));
+    expect(full.hasUnsavedEdits).toBe(true);
+    expect(full.output).toEqual({ width: 1920, height: 1080 });
+    full.beginSave()();
+    full.setContainer('mp4');
+    expect(full.hasUnsavedEdits).toBe(false);
+    full.setContainer('webp');
+    expect(full.output).toEqual({ width: 1920, height: 1080 });
+  });
+  it('do not include going back to the defaults of a video format', () => {
+    const editor = new Editor(source);
+    editor.setFrameRate(24);
+    editor.setResize({ mode: 'short', side: 720 });
+    editor.setFrameRate(null);
+    editor.setResize({ mode: 'crop' });
+    expect(editor.hasUnsavedEdits).toBe(false);
+  });
+});
+
+describe('undo across formats', () => {
+  it('keeps the defaults of the format that is kept', () => {
+    const editor = new Editor(source, { container: 'webp' });
+    editor.split(5);
+    editor.setContainer('mp4');
+    editor.undo();
+    expect(editor.recipe).toMatchObject({ container: 'mp4', frameRate: null, output: { width: 1920, height: 1080 } });
+    expect(editor.canUndo).toBe(false);
+    editor.setContainer('webp');
+    editor.redo();
+    expect(editor.recipe).toMatchObject({ container: 'webp', frameRate: 15, output: { width: 640, height: 360 } });
+    expect(editor.state.parts).toHaveLength(2);
+  });
+});
+
+describe('files opened together', () => {
+  it('are no edit, even when they join late', () => {
+    const editor = new Editor(source);
+    editor.setTrim('end', 5);
+    editor.addFiles([{ ...source }], true);
+    expect(editor.hasUnsavedEdits).toBe(true);
+    editor.reset();
+    expect(editor.hasUnsavedEdits).toBe(false);
+  });
+  it('are no edit when they join during an export', () => {
+    const editor = new Editor(source);
+    editor.setTrim('end', 5);
+    const markSaved = editor.beginSave();
+    editor.addFiles([{ ...source }], true);
+    markSaved();
+    expect(editor.hasUnsavedEdits).toBe(false);
   });
 });
 

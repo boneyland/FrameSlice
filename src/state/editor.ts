@@ -47,7 +47,7 @@ export type Edit = {
   selected: number;
   /** null keeps the source frame rate. */
   frameRate: number | null;
-  /** Whether the frame rate was lowered by choosing WebP, not by the user. */
+  /** Whether the frame rate follows the file format, because the user hasn't chosen one. */
   autoRate: boolean;
   container: Container;
   quality: Quality;
@@ -69,11 +69,11 @@ function untouched(source: SourceInfo, files: readonly SourceInfo[]): Edit {
     orientation: { rotation: 0, mirrored: false },
     crop: { x: 0, y: 0, width: source.width, height: source.height },
     ratio: 'free',
-    resize: { mode: 'crop' },
+    resize: { mode: 'crop', auto: true },
     parts: fileSpans(files),
     selected: 0,
     frameRate: null,
-    autoRate: false,
+    autoRate: true,
     container: 'mp4',
     quality: 'high',
     reduceNoise: false,
@@ -81,23 +81,41 @@ function untouched(source: SourceInfo, files: readonly SourceInfo[]): Edit {
   };
 }
 
-/** Whether two states hold the same edits. Selecting a part, the file format and its options don't count as edits. */
+/**
+ * Whether two states hold the same edits. Selecting a part, the file format and its options don't count as edits, and
+ * nor do the size and frame rate that came with the format.
+ */
 function sameEdits(a: Edit, b: Edit): boolean {
-  const edits = ({ orientation, crop, ratio, resize, parts, frameRate, removeSound }: Edit) =>
-    JSON.stringify([orientation, crop, ratio, resize, parts, frameRate, removeSound]);
+  const edits = ({ orientation, crop, ratio, resize, parts, frameRate, autoRate, removeSound }: Edit) =>
+    JSON.stringify([orientation, crop, ratio, resize.auto ? 'auto' : resize, parts, autoRate ? 'auto' : frameRate, removeSound]);
   // Different files can have the same properties.
   const sameFiles = a.files.length === b.files.length && a.files.every((file, i) => file === b.files[i]);
   return sameFiles && edits(a) === edits(b);
 }
 
-/** Leaves out the size and frame rate that came with choosing WebP. */
-function withoutDefaults(edit: Edit): Edit {
-  const { frameRate, autoRate, resize } = edit;
+const highestRate = (files: readonly SourceInfo[]) => Math.max(...files.map(({ frameRate }) => frameRate));
+
+/** The frame rate a format starts out with. */
+const automaticRate = ({ container, files }: Edit) =>
+  container === 'webp' && highestRate(files) > ANIMATION_RATE ? ANIMATION_RATE : null;
+
+/** The size a format starts out with. */
+const automaticSize = ({ container }: Edit): Resize =>
+  container === 'webp' ? { mode: 'short', side: ANIMATION_SIDE, auto: true } : { mode: 'crop', auto: true };
+
+/** Fits the size and frame rate to the file format, unless the user chose them. */
+function withDefaults(edit: Edit): Edit {
   return {
     ...edit,
-    frameRate: autoRate && frameRate === ANIMATION_RATE ? null : frameRate,
-    resize: resize.mode === 'short' && resize.auto ? { mode: 'crop' } : resize,
+    frameRate: edit.autoRate ? automaticRate(edit) : edit.frameRate,
+    resize: edit.resize.auto ? automaticSize(edit) : edit.resize,
   };
+}
+
+/** Puts files at the end of the track, to play last. */
+function withFiles(edit: Edit, added: readonly SourceInfo[]): Edit {
+  const files = [...edit.files, ...added];
+  return { ...edit, files, parts: [...edit.parts, ...fileSpans(files).slice(-added.length)] };
 }
 
 /** All edits to the open files, and the rules that keep them consistent with each other. */
@@ -108,28 +126,34 @@ export class Editor extends Store<Edit> {
   #stepStart: Edit | null = null;
   /** The state last exported, or the one started from. */
   #saved: Edit;
+  /** The state being exported. */
+  #saving: { state: Edit } | null = null;
 
   /** The first file sets the frame that is turned and cropped. Other files are fitted inside it. */
   constructor(readonly source: SourceInfo, preferences: Partial<Preferences> = {}) {
-    super({ ...untouched(source, [source]), ...preferences });
-    // Not through this class's own update, as there is nothing to undo yet.
-    if (this.state.container === 'webp') super.update(this.#animationDefaults(this.state));
+    super(withDefaults({ ...untouched(source, [source]), ...preferences }));
     this.#saved = this.state;
   }
 
   /** Whether closing the video would lose edits that no export contains. */
   get hasUnsavedEdits(): boolean {
-    return !sameEdits(withoutDefaults(this.#saved), withoutDefaults(this.state));
+    return !sameEdits(this.#saved, this.state);
   }
 
-  markSaved(state: Edit = this.state) {
-    this.#saved = state;
+  /** Call when an export begins, and what it returns once that has worked. Edits made in between stay unsaved. */
+  beginSave(): () => void {
+    const saving = { state: this.state };
+    this.#saving = saving;
+    return () => {
+      this.#saved = saving.state;
+    };
   }
 
   override update(patch: Partial<Edit>) {
     const before = this.state;
-    if (!this.#stepStart && !sameEdits(before, { ...before, ...patch })) this.#record(before);
-    super.update(patch);
+    const after = withDefaults({ ...before, ...patch });
+    if (!this.#stepStart && !sameEdits(before, after)) this.#record(before);
+    super.update(after);
   }
 
   /** Until endStep, all changes count as one for undo. Does nothing if a step is already in progress. */
@@ -174,7 +198,7 @@ export class Editor extends Store<Edit> {
     if (!next) return;
     to.push(this.state);
     const { container, quality, reduceNoise } = this.state;
-    super.update({ ...next, container, quality, reduceNoise });
+    super.update(withDefaults({ ...next, container, quality, reduceNoise }));
   }
 
   /** Size of the whole picture as currently turned. */
@@ -202,7 +226,7 @@ export class Editor extends Store<Edit> {
 
   /** The highest frame rate among the files. */
   get frameRate(): number {
-    return Math.max(...this.state.files.map(({ frameRate }) => frameRate));
+    return highestRate(this.state.files);
   }
 
   /** The selected part. */
@@ -247,32 +271,33 @@ export class Editor extends Store<Edit> {
     this.update({ ratio, crop: value === null ? this.state.crop : fitRatio(this.state.crop, this.picture, value) });
   }
 
-  /** Puts files at the end of the track, to play last, and selects the first of them. */
-  addFiles(added: SourceInfo[]) {
+  /**
+   * Puts files at the end of the track, to play last, and selects the first of them. `opening` is for files opened
+   * together with the first, which don't count as unsaved.
+   */
+  addFiles(added: SourceInfo[], opening = false) {
     if (added.length === 0) return;
-    const files = [...this.state.files, ...added];
-    const parts = [...this.state.parts, ...fileSpans(files).slice(-added.length)];
-    this.update({ files, parts, selected: this.state.parts.length });
+    if (opening) {
+      this.#saved = withFiles(this.#saved, added);
+      if (this.#saving) this.#saving.state = withFiles(this.#saving.state, added);
+    }
+    this.update({ ...withFiles(this.state, added), selected: this.state.parts.length });
   }
 
   /** WebP starts out small and at a low frame rate, unless those were already chosen. Leaving it undoes that. */
   setContainer(container: Container) {
-    if (container === this.state.container) return;
-    if (container === 'webp') {
-      this.update({ container, ...this.#animationDefaults(this.state) });
-    } else {
-      const { frameRate, resize } = withoutDefaults(this.state);
-      this.update({ container, frameRate, resize, autoRate: false });
-    }
+    this.update({ container });
   }
 
-  #animationDefaults({ frameRate, autoRate, resize }: Edit): Pick<Edit, 'frameRate' | 'autoRate' | 'resize'> {
-    const lower = frameRate === null && this.frameRate > ANIMATION_RATE;
-    return {
-      frameRate: lower ? ANIMATION_RATE : frameRate,
-      autoRate: lower || autoRate,
-      resize: resize.mode === 'crop' ? { mode: 'short', side: ANIMATION_SIDE, auto: true } : resize,
-    };
+  /** null keeps the source frame rate. */
+  setFrameRate(frameRate: number | null) {
+    // Asking for what the format does anyway is no choice, unless that is a lower rate.
+    this.update({ frameRate, autoRate: frameRate === null && automaticRate(this.state) === null });
+  }
+
+  setResize(resize: Resize) {
+    const automatic = automaticSize(this.state);
+    this.update({ resize: resize.mode === 'crop' && automatic.mode === 'crop' ? automatic : resize });
   }
 
   setTrim(edge: keyof Trim, time: number) {
@@ -369,6 +394,6 @@ export class Editor extends Store<Edit> {
   reset() {
     const { files, container, quality, reduceNoise } = this.state;
     const fresh = { ...untouched(this.source, files), container, quality, reduceNoise };
-    this.update(container === 'webp' ? { ...fresh, ...this.#animationDefaults(fresh) } : fresh);
+    this.update(fresh);
   }
 }
