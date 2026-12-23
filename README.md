@@ -43,7 +43,7 @@ The two FFmpeg engines are about 33 MB each, and a browser downloads one only if
 2. **FFmpeg with threads**, on the CPU through WebAssembly, up to 8 threads.
 3. **FFmpeg with one thread**, where threads aren't available.
 
-Joining several parts always uses FFmpeg. Otherwise the choice is made for each export, so a browser that gains WebCodecs starts using it by itself. WebM uses VP8 rather than VP9 in the FFmpeg fallback, because it encodes faster.
+The choice is made for each export, so a browser that gains WebCodecs starts using it by itself. WebM uses VP8 rather than VP9 in the FFmpeg fallback, because it encodes faster.
 
 The FFmpeg command shown in the app comes from the same code as the fallback (`src/core/ffmpeg-command.ts`), but with slower, higher-quality settings.
 

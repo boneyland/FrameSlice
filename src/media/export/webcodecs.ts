@@ -8,11 +8,11 @@ import {
   type DiscardedTrack,
   type VideoCodec,
 } from 'mediabunny';
-import type { Container } from '../../core/ffmpeg-command';
+import type { Container, Recipe } from '../../core/ffmpeg-command';
 import type { Size } from '../../core/geometry';
 import { ExportError, type RunExport } from './types';
 
-const formats = {
+export const formats = {
   // Streaming to disk can't move the index to the front afterwards, so it stays at the end there.
   mp4: (streaming: boolean) => new Mp4OutputFormat({ fastStart: streaming ? false : 'in-memory' }),
   webm: () => new WebMOutputFormat(),
@@ -24,10 +24,15 @@ export async function pickCodec(container: Container, size: Size): Promise<Video
   return getFirstEncodableVideoCodec(formats[container](false).getSupportedVideoCodecs(), size);
 }
 
-/** Exports with the browser's own codecs, which usually run on dedicated hardware. */
+/** The crop as Mediabunny wants it, or undefined when the whole picture is kept. */
+export function cropOption({ source, crop }: Recipe) {
+  if (crop.width * crop.height >= source.width * source.height) return undefined;
+  return { left: crop.x, top: crop.y, width: crop.width, height: crop.height };
+}
+
+/** Exports one range with the browser's own codecs, which usually run on dedicated hardware. */
 export const exportWithWebCodecs: RunExport = async ({ clip, recipe, destination, signal, onProgress }) => {
-  const { source, orientation, crop, output: size, parts, frameRate, container } = recipe;
-  if (parts && parts.length > 1) throw new Error('Joining parts needs FFmpeg');
+  const { orientation, output: size, parts, frameRate, container } = recipe;
   const codec = await pickCodec(container, size);
   if (!codec) throw new ExportError('Your browser can’t encode this format at this size.');
 
@@ -41,10 +46,7 @@ export const exportWithWebCodecs: RunExport = async ({ clip, recipe, destination
       flip: orientation.mirrored,
       // Bake the turn into the pixels, since some players ignore rotation metadata.
       allowTransformationMetadata: false,
-      crop:
-        crop.width * crop.height < source.width * source.height
-          ? { left: crop.x, top: crop.y, width: crop.width, height: crop.height }
-          : undefined,
+      crop: cropOption(recipe),
       width: size.width,
       height: size.height,
       fit: 'fill',
@@ -67,10 +69,10 @@ export const exportWithWebCodecs: RunExport = async ({ clip, recipe, destination
   signal.addEventListener('abort', () => void conversion.cancel(), { once: true });
   conversion.onProgress = onProgress;
   await conversion.execute();
-  return lost.filter(({ track }) => track.type === 'audio').map(describeLostAudio);
+  return lost.filter(({ track }) => track.type === 'audio').map(({ reason }) => lostAudioWarning(reason));
 };
 
-function describeLostAudio({ reason }: DiscardedTrack): string {
+export function lostAudioWarning(reason: DiscardedTrack['reason']): string {
   const cause =
     reason === 'no_encodable_target_codec'
       ? 'your browser can’t encode audio for this format'

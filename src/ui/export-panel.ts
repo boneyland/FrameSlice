@@ -1,7 +1,7 @@
 import type { Recipe } from '../core/ffmpeg-command';
 import type { Clip } from '../media/clip';
 import { chooseDestination, type Destination } from '../media/destination';
-import { chooseEngine, ExportError, joins, runnerFor, type Engine } from '../media/export';
+import { chooseEngine, ExportError, runnerFor, type Engine } from '../media/export';
 import type { Editor } from '../state/editor';
 import { byId } from './dom';
 import type { Player } from './player';
@@ -46,7 +46,7 @@ export function mountExport(clip: Clip, editor: Editor, player: Player, signal: 
       setRunning(true);
       const engine = await chooseEngine(clip, recipe);
       say(engine.kind === 'ffmpeg' ? 'Loading FFmpeg…' : 'Exporting…');
-      const runExport = await runnerFor(engine);
+      const runExport = await runnerFor(engine, recipe);
       const warnings = await runExport({
         clip,
         recipe,
@@ -86,8 +86,8 @@ function mountEngineNote(clip: Clip, editor: Editor, signal: AbortSignal) {
 
   editor.subscribe(async () => {
     const { recipe } = editor;
-    const { container, output, parts } = recipe;
-    const key = `${container} ${output.width}x${output.height} ${joins(parts)}`;
+    const { container, output } = recipe;
+    const key = `${container} ${output.width}x${output.height}`;
     if (key === shown) return;
     shown = key;
     const engine = await chooseEngine(clip, recipe);
@@ -97,11 +97,10 @@ function mountEngineNote(clip: Clip, editor: Editor, signal: AbortSignal) {
   });
 }
 
-function describe(engine: Engine, { container, parts }: Recipe): string {
+function describe(engine: Engine, { container }: Recipe): string {
   if (engine.kind === 'ffmpeg') {
     const threads = engine.threads > 1 ? `${engine.threads} threads` : 'one thread';
-    const reason = joins(parts) ? 'Joining parts needs FFmpeg, which' : 'This browser can’t do this conversion itself, so FFmpeg';
-    return `${reason} will run on your processor, using ${threads}. It’s slower, and downloads about 35 MB first.`;
+    return `This browser can’t do this conversion itself, so FFmpeg will run on your processor, using ${threads}. It’s slower, and downloads about 35 MB first.`;
   }
   if (container === 'mp4' && engine.codec !== 'avc') {
     return `This browser can’t make H.264, so the MP4 will use ${codecNames[engine.codec] ?? engine.codec}. Some older players won’t open it.`;
