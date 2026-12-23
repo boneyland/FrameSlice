@@ -1,6 +1,6 @@
 import type { Container, Quality } from '../core/ffmpeg-command';
 import type { OrientationChange, Rect } from '../core/geometry';
-import { RATIOS, type RatioKey } from '../core/ratios';
+import { isCustomRatio, parseRatio, RATIOS, type RatioKey } from '../core/ratios';
 import { toEven, type Resize } from '../core/resize';
 import { MAX_FRAME_RATE, type Editor } from '../state/editor';
 import { byId, onNumber, showValue } from './dom';
@@ -32,6 +32,20 @@ function mountCropFields(editor: Editor, signal: AbortSignal) {
   });
   ratios.replaceChildren(...buttons.map(({ button }) => button));
 
+  const custom = byId<HTMLInputElement>('ratio-custom');
+  const customText = () => (isCustomRatio(editor.state.ratio) ? editor.state.ratio : '');
+  custom.addEventListener(
+    'change',
+    () => {
+      const ratio = parseRatio(custom.value);
+      if (ratio) editor.setRatio(ratio);
+      // Clearing the field lets go of the ratio.
+      else if (!custom.value.trim() && customText()) editor.setRatio('free');
+      custom.value = customText();
+    },
+    { signal },
+  );
+
   const fields = (['x', 'y', 'width', 'height'] as const).map((side) => ({
     side,
     input: byId<HTMLInputElement>(`crop-${side}`),
@@ -58,6 +72,8 @@ function mountCropFields(editor: Editor, signal: AbortSignal) {
 
   editor.subscribe(({ crop, ratio }) => {
     for (const { key, button } of buttons) button.setAttribute('aria-pressed', String(key === ratio));
+    showValue(custom, customText());
+    custom.toggleAttribute('data-active', isCustomRatio(ratio));
     for (const { side, input } of fields) showValue(input, crop[side]);
   });
 }

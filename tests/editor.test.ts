@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { playFrom, resultTime } from '../src/core/parts';
+import { parseRatio } from '../src/core/ratios';
 import { outputSize } from '../src/core/resize';
 import { formatTime, moveTrimEdge, parseTime, shiftTrim } from '../src/core/time';
 import { Editor } from '../src/state/editor';
@@ -365,5 +366,23 @@ describe('unsaved edits', () => {
     editor.split(5);
     editor.undo();
     expect(editor.hasUnsavedEdits).toBe(false);
+  });
+});
+
+describe('custom ratios', () => {
+  it('are read in the usual ways of writing them', () => {
+    expect(['21:9', ' 21 / 9 ', '21x9', '2.35', '.5', '16:9'].map(parseRatio)).toEqual(['21:9', '21:9', '21:9', '2.35:1', '0.5:1', '16:9']);
+    for (const text of ['', 'wide', '0:1', '1:0', '0', '-2:1', '1:2:3', '21:', '100:1', '1:21']) expect(parseRatio(text)).toBeNull();
+  });
+  it('shape the crop, and turn with the picture', () => {
+    const editor = new Editor(source);
+    editor.setRatio('2:1');
+    expect(editor.state.crop).toEqual({ x: 0, y: 60, width: 1920, height: 960 });
+    editor.reorient('rotate-right');
+    expect(editor.state.ratio).toBe('1:2');
+    expect(editor.state.crop).toMatchObject({ width: 960, height: 1920 });
+    editor.undo();
+    editor.undo();
+    expect(editor.state.ratio).toBe('free');
   });
 });

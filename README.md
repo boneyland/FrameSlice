@@ -77,6 +77,10 @@ The menu beside the clock plays the preview at 0.25× to 4×. It isn't an edit: 
 
 Closing or reloading the page, or opening another video, asks first if there are edits that haven't been exported. Edits aren't stored, so they can't be brought back after that. Some browsers, mostly on phones, close pages without asking.
 
+## Custom crop ratios
+
+Type any shape up to 20:1 into **Custom ratio**, such as `21:9`, `4/5` or `2.35`. The crop box then keeps it, like the ratios on the buttons. Clearing the field makes the box free again.
+
 ## Saving a frame
 
 **Save frame as PNG** saves the frame at the playhead with the crop, turns and flips applied, at the size the video would export at. It's taken from the browser's video player, not from an exported file, so it has no compression loss from exporting.
