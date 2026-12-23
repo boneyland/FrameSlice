@@ -1,10 +1,65 @@
-import { fitInside } from '../core/geometry';
+import { fitInside, type Size } from '../core/geometry';
 import { resultTime } from '../core/parts';
 import type { Editor } from '../state/editor';
 import { byId } from './dom';
 import type { Player } from './player';
 
 const MAX_PREVIEW_SIDE = 1280;
+
+/** Draws the frame being shown as it will be exported, onto a canvas set to the given size. */
+function drawResult(canvas: HTMLCanvasElement, context: CanvasRenderingContext2D, editor: Editor, player: Player, size: Size) {
+  const { crop, orientation } = editor.state;
+  const { source, picture } = editor;
+  canvas.width = size.width;
+  canvas.height = size.height;
+
+  // Shows around files that don't fill the frame.
+  context.fillStyle = '#000';
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  const fitted = fitInside(player.file, source);
+
+  // Reads bottom to top: turn the source, mirror it, move the crop to the origin, scale to size.
+  context.imageSmoothingQuality = 'high';
+  context.scale(canvas.width / crop.width, canvas.height / crop.height);
+  context.translate(-crop.x, -crop.y);
+  context.translate(picture.width / 2, picture.height / 2);
+  if (orientation.mirrored) context.scale(-1, 1);
+  context.rotate((orientation.rotation * Math.PI) / 180);
+  context.drawImage(player.video, -fitted.width / 2, -fitted.height / 2, fitted.width, fitted.height);
+}
+
+/** The frame being shown, as a PNG with every edit applied, at the full size of the export. */
+export async function captureFrame(editor: Editor, player: Player, signal: AbortSignal): Promise<Blob> {
+  // Drawn before any wait when possible, so a playing video can't move on first.
+  while (player.video.seeking || player.video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) {
+    await frameReady(player.video, signal);
+  }
+  const canvas = document.createElement('canvas');
+  const context = canvas.getContext('2d', { alpha: false });
+  if (!context) throw new Error('the browser is out of memory.');
+  drawResult(canvas, context, editor, player, editor.output);
+  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'));
+  // Frees the pixels at once: a large frame takes hundreds of megabytes.
+  canvas.width = canvas.height = 0;
+  if (!blob) throw new Error('the picture is too large for this browser. Try a smaller size.');
+  return blob;
+}
+
+/** Waits for a video to finish a seek or load, or to fail. */
+function frameReady(video: HTMLVideoElement, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    signal.throwIfAborted();
+    const done = new AbortController();
+    const options = { signal: done.signal };
+    const settle = (finish: () => void) => () => {
+      done.abort();
+      finish();
+    };
+    for (const type of ['seeked', 'loadeddata', 'canplay']) video.addEventListener(type, settle(resolve), options);
+    video.addEventListener('error', settle(() => reject(new Error('the video can’t be read.'))), options);
+    signal.addEventListener('abort', settle(() => reject(signal.reason)), options);
+  });
+}
 
 /** Draws what the export will look like: turned, cropped, resized, and at the chosen frame rate. */
 export function mountResult(editor: Editor, player: Player) {
@@ -14,24 +69,12 @@ export function mountResult(editor: Editor, player: Player) {
   let shownFrame = NaN;
 
   const draw = () => {
-    const { crop, orientation } = editor.state;
-    const { source, picture, output } = editor;
+    const { output } = editor;
     const shrink = Math.min(1, MAX_PREVIEW_SIDE / Math.max(output.width, output.height));
-    canvas.width = Math.max(1, Math.round(output.width * shrink));
-    canvas.height = Math.max(1, Math.round(output.height * shrink));
-
-    // Shows around files that don't fill the frame.
-    context.fillStyle = '#000';
-    context.fillRect(0, 0, canvas.width, canvas.height);
-    const fitted = fitInside(player.file, source);
-
-    // Reads bottom to top: turn the source, mirror it, move the crop to the origin, scale to size.
-    context.scale(canvas.width / crop.width, canvas.height / crop.height);
-    context.translate(-crop.x, -crop.y);
-    context.translate(picture.width / 2, picture.height / 2);
-    if (orientation.mirrored) context.scale(-1, 1);
-    context.rotate((orientation.rotation * Math.PI) / 180);
-    context.drawImage(player.video, -fitted.width / 2, -fitted.height / 2, fitted.width, fitted.height);
+    drawResult(canvas, context, editor, player, {
+      width: Math.max(1, Math.round(output.width * shrink)),
+      height: Math.max(1, Math.round(output.height * shrink)),
+    });
   };
 
   player.onTick(() => {

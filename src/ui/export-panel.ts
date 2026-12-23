@@ -1,15 +1,18 @@
 import { openInputs, type Recipe } from '../core/ffmpeg-command';
+import { formatTime } from '../core/time';
 import type { Clip } from '../media/clip';
 import { chooseDestination, type Destination } from '../media/destination';
 import { chooseEngine, ExportError, runnerFor, type Engine } from '../media/export';
 import type { Editor, SourceInfo } from '../state/editor';
 import { byId } from './dom';
 import type { Player } from './player';
+import { captureFrame } from './result';
 
 const codecNames: Record<string, string> = { avc: 'H.264', hevc: 'H.265', vp9: 'VP9', vp8: 'VP8', av1: 'AV1' };
 
 export function mountExport(clips: ReadonlyMap<SourceInfo, Clip>, editor: Editor, player: Player, signal: AbortSignal) {
   const start = byId<HTMLButtonElement>('export');
+  const saveFrame = byId<HTMLButtonElement>('save-frame');
   const cancel = byId<HTMLButtonElement>('cancel');
   const progress = byId<HTMLProgressElement>('progress');
   const running = byId('export-running');
@@ -24,17 +27,23 @@ export function mountExport(clips: ReadonlyMap<SourceInfo, Clip>, editor: Editor
   const setRunning = (on: boolean) => {
     for (const element of locked) element.inert = on;
     start.hidden = on;
+    saveFrame.hidden = on;
     running.hidden = !on;
     progress.value = 0;
   };
+  const setBusy = (on: boolean) => {
+    start.disabled = on;
+    saveFrame.disabled = on;
+  };
   say('');
+  setBusy(false);
   setRunning(false);
   mountEngineNote(clips, editor, signal);
 
   const run = async () => {
     let destination: Destination | null = null;
     const job = new AbortController();
-    start.disabled = true;
+    setBusy(true);
     try {
       const { recipe } = editor;
       const used = editor.state.files.map((file) => clips.get(file)!);
@@ -70,12 +79,39 @@ export function mountExport(clips: ReadonlyMap<SourceInfo, Clip>, editor: Editor
       }
     } finally {
       current = null;
-      start.disabled = false;
+      setBusy(false);
       setRunning(false);
     }
   };
 
+  const writeFrame = async () => {
+    let destination: Destination | null = null;
+    setBusy(true);
+    try {
+      const { width, height } = editor.output;
+      const { name } = clips.get(player.file)!.file;
+      const time = formatTime(player.video.currentTime).replaceAll(':', '-');
+      // Started before the save dialog opens, to catch the frame that was showing at the click.
+      const capture = captureFrame(editor, player, signal);
+      // Reported below, once the dialog has closed.
+      capture.catch(() => {});
+      destination = await chooseDestination(name, 'png', `frame-${time}`);
+      if (!destination) return;
+      await destination.write(new Uint8Array(await (await capture).arrayBuffer()));
+      const bytes = await destination.finish();
+      if (!signal.aborted) say(`Saved ${destination.name} (${width} × ${height}, ${formatBytes(bytes)}).`);
+    } catch (error) {
+      await destination?.discard();
+      if (signal.aborted) return;
+      console.error(error);
+      say(`Couldn’t save the frame: ${(error as Error).message}`, 'error');
+    } finally {
+      if (!signal.aborted) setBusy(false);
+    }
+  };
+
   start.addEventListener('click', run, { signal });
+  saveFrame.addEventListener('click', writeFrame, { signal });
   cancel.addEventListener('click', () => current?.abort(), { signal });
   window.addEventListener('beforeunload', (event) => current && event.preventDefault(), { signal });
 }

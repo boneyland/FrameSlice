@@ -20,24 +20,36 @@ type SavePicker = (options: {
   types: { description: string; accept: Record<string, string[]> }[];
 }) => Promise<FileSystemFileHandle>;
 
-type FileType = Container | 'srt';
+type FileType = Container | 'srt' | 'png';
 
-const mimeTypes: Record<FileType, string> = { mp4: 'video/mp4', webm: 'video/webm', srt: 'application/x-subrip' };
+const mimeTypes: Record<FileType, string> = {
+  mp4: 'video/mp4',
+  webm: 'video/webm',
+  srt: 'application/x-subrip',
+  png: 'image/png',
+};
 
-export function exportName(sourceName: string, type: FileType): string {
-  return `${sourceName.replace(/\.[^.]+$/, '')}-edited.${type}`;
+const descriptions: Record<FileType, string> = {
+  mp4: 'MP4 video',
+  webm: 'WEBM video',
+  srt: 'SRT subtitles',
+  png: 'PNG image',
+};
+
+export function exportName(sourceName: string, type: FileType, suffix = 'edited'): string {
+  return `${sourceName.replace(/\.[^.]+$/, '')}-${suffix}.${type}`;
 }
 
 /** Must be called directly from a click. Resolves to null if the user closes the save dialog. */
-export async function chooseDestination(sourceName: string, type: FileType): Promise<Destination | null> {
-  const name = exportName(sourceName, type);
+export async function chooseDestination(sourceName: string, type: FileType, suffix?: string): Promise<Destination | null> {
+  const name = exportName(sourceName, type, suffix);
   const picker = (window as { showSaveFilePicker?: SavePicker }).showSaveFilePicker;
   if (!picker) return download(name, mimeTypes[type]);
 
   try {
     const handle = await picker.call(window, {
       suggestedName: name,
-      types: [{ description: type === 'srt' ? 'SRT subtitles' : `${type.toUpperCase()} video`, accept: { [mimeTypes[type]]: [`.${type}`] } }],
+      types: [{ description: descriptions[type], accept: { [mimeTypes[type]]: [`.${type}`] } }],
     });
     return await fileOnDisk(handle);
   } catch (error) {

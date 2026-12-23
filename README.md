@@ -47,6 +47,10 @@ The choice is made for each export, so a browser that gains WebCodecs starts usi
 
 The FFmpeg command shown in the app comes from the same code as the fallback (`src/core/ffmpeg-command.ts`), but with slower, higher-quality settings.
 
+## Saving a frame
+
+**Save frame as PNG** saves the frame at the playhead with the crop, turns and flips applied, at the size the video would export at. It's taken from the browser's video player, not from an exported file, so it has no compression loss from exporting.
+
 ## Shortcuts
 
 | Key | Action |
