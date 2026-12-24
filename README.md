@@ -162,6 +162,8 @@ docs/               Backlog, designs and plans
 
 The picture quality setting maps to a quality level in WebCodecs and to a CRF in FFmpeg. The same setting gives similar, not identical, results in each. It doesn't affect sound.
 
+Firefox needs different settings (`src/media/export/encoding.ts`). It ignores the quantizer that WebCodecs exports otherwise use, so it gets a bitrate instead, and its VP9 encoder runs in realtime mode, which takes about a third of the time.
+
 The file format and picture quality are remembered in the browser's local storage for the next video or visit.
 
 Edits are always applied in the same order: rotate, mirror, crop, resize. The crop is stored in pixels of the picture as shown on screen, after rotation and flipping.
@@ -177,6 +179,7 @@ These are by design or can't be helped. Known bugs are in the [backlog](docs/bac
 - Subtitles stored as pictures, as on DVDs and Blu-rays, can't be saved.
 - The preview uses the browser's video player, so the browser must be able to play the file.
 - Firefox for Android can't read the picture of most videos, though it plays them. There, **Preview** doesn't work, and the app offers to download FFmpeg (about 33 MB) for the stills on the track and for **Save frame**. Zooming in doesn't bring closer stills then. Exports aren't affected.
+- In Firefox, **Low** and **Medium** picture quality give files of nearly the same size, as Firefox [limits how much it compresses](https://bugzilla.mozilla.org/show_bug.cgi?id=2096912). Choose a smaller size or frame rate for a smaller file.
 - When files have different frame rates and none is chosen, the FFmpeg versions use the highest, while WebCodecs keeps each file's own.
 - The FFmpeg fallback uses one thread when it has to open more than 12 parts separately, as it does for several files or a changed order.
 - The FFmpeg fallback holds the finished file in memory, and is best for short clips, above all on phones.
