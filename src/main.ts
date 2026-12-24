@@ -9,6 +9,7 @@ import { ClipError, openClip, type Clip } from './media/clip';
 import { watchFrames } from './media/shown-frame';
 import { Editor, type SourceInfo } from './state/editor';
 import { loadPreferences, savePreferences } from './state/preferences';
+import { mountAbout } from './ui/about';
 import { mountCommand } from './ui/command-panel';
 import { byId, passFocus } from './ui/dom';
 import { mountExport } from './ui/export-panel';
@@ -283,6 +284,7 @@ function mountTitle(clips: ReadonlyMap<SourceInfo, Clip>, editor: Editor) {
 mountNotices();
 byId('cancel-open').addEventListener('click', cancelOpening);
 mountLayout();
+mountAbout();
 mountFilePicker(open, (files) => addToSession(files));
 
 // Only in builds, as it would get in the way of the development server.

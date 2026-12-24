@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
@@ -11,6 +12,16 @@ const headers = {
 };
 
 const engineSize = (core: string) => statSync(`node_modules/@ffmpeg/${core}/dist/esm/ffmpeg-core.wasm`).size;
+
+/** The commit being built and its date, for the About dialog. Unknown in a bare download, though Render names the commit. */
+function commit(): { hash: string; date: string } {
+  try {
+    const [hash, date] = execFileSync('git', ['log', '-1', '--abbrev=7', '--format=%h %cs'], { encoding: 'utf8' }).trim().split(' ');
+    return { hash: hash!, date: date! };
+  } catch {
+    return { hash: process.env.RENDER_GIT_COMMIT?.slice(0, 7) ?? 'unknown', date: 'unknown' };
+  }
+}
 
 /** Adds the service worker to the build, with a list of all files to save for offline use. */
 function offline(): Plugin {
@@ -67,7 +78,10 @@ export default defineConfig({
   // The media library is most of the main bundle and is needed straight away.
   build: { target: 'es2022', chunkSizeWarningLimit: 800 },
   // To show how much of FFmpeg has loaded, as hosts that compress it don't say how large it is.
-  define: { __ENGINE_SIZES__: JSON.stringify({ single: engineSize('core'), threaded: engineSize('core-mt') }) },
+  define: {
+    __ENGINE_SIZES__: JSON.stringify({ single: engineSize('core'), threaded: engineSize('core-mt') }),
+    __COMMIT__: JSON.stringify(commit()),
+  },
   worker: { format: 'es' },
   // Pre-bundling breaks the address of its worker script.
   optimizeDeps: { exclude: ['@ffmpeg/ffmpeg'] },

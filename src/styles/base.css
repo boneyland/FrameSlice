@@ -173,6 +173,70 @@ dialog .answers button {
   min-height: max(42px, var(--tap));
 }
 
+#about-dialog {
+  width: min(320px, 100vw - 32px);
+}
+
+#about-dialog p {
+  margin-bottom: 0;
+}
+
+#about-dialog dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 6px 16px;
+  margin: 12px 0 20px;
+}
+
+#about-dialog dt {
+  color: var(--muted);
+}
+
+#about-dialog dd {
+  margin: 0;
+  user-select: text;
+}
+
+#about-dialog a {
+  color: inherit;
+}
+
+button.more {
+  display: grid;
+  place-items: center;
+  width: max(40px, var(--tap));
+  padding: 0;
+  background: none;
+}
+
+.more svg {
+  width: 20px;
+  fill: currentColor;
+}
+
+/* Placed below its button by about.ts. */
+#more-menu {
+  position: absolute;
+  inset: auto;
+  min-width: 140px;
+  margin: 0;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+  color: var(--text);
+}
+
+#more-menu button {
+  width: 100%;
+  background: none;
+  text-align: left;
+}
+
+#more-menu button:hover {
+  background: var(--control-hover);
+}
+
 /* Screens */
 
 body[data-screen='start'] #editor-screen,
@@ -186,6 +250,12 @@ body[data-screen='editor'] #start-screen {
   min-height: 100%;
   display: grid;
   place-content: center;
+}
+
+#start-screen .more {
+  position: absolute;
+  top: 8px;
+  right: 8px;
 }
 
 /* Stands where the picture will be. */

@@ -14,6 +14,9 @@
     <input id="file" type="file" accept="video/*,.mkv" multiple hidden />
 
     <main id="start-screen">
+      <button class="more" type="button" popovertarget="more-menu" aria-label="More" title="More">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="1.8" /><circle cx="12" cy="12" r="1.8" /><circle cx="12" cy="19" r="1.8" /></svg>
+      </button>
       <div id="drop-frame">
         <h1>Crop and trim a video</h1>
         <p>
@@ -47,8 +50,15 @@
           </div>
         </div>
         <div class="open-buttons">
-          <button id="add-videos" type="button" title="Join more videos onto the end">Add videos</button>
-          <button id="open-another" type="button">Open another</button>
+          <button id="add-videos" type="button" aria-label="Add videos" title="Add videos: join more onto the end">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11V7a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h7M10 9v6l4.5-3zM18 15v6M15 18h6" /></svg>
+          </button>
+          <button id="open-another" type="button" aria-label="Open another" title="Open another video instead">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19a2 2 0 0 1-2-2V6a1 1 0 0 1 1-1h5l2 3h7a1 1 0 0 1 1 1v2M5 19l3-8h14l-3 8z" /></svg>
+          </button>
+          <button class="more" type="button" popovertarget="more-menu" aria-label="More" title="More">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="1.8" /><circle cx="12" cy="12" r="1.8" /><circle cx="12" cy="19" r="1.8" /></svg>
+          </button>
         </div>
       </header>
 
@@ -306,6 +316,28 @@
         <div class="answers">
           <button value="no">Not now</button>
           <button class="primary" value="yes" autofocus>Download FFmpeg</button>
+        </div>
+      </form>
+    </dialog>
+
+    <div id="more-menu" popover>
+      <button id="about" type="button">About</button>
+    </div>
+
+    <dialog id="about-dialog" aria-labelledby="about-title">
+      <form method="dialog">
+        <h2 id="about-title">FrameSlice</h2>
+        <p>Crop, trim and join videos in your browser. Nothing is uploaded.</p>
+        <dl>
+          <dt>GitHub</dt>
+          <dd><a href="https://github.com/boneyland/frameslice" target="_blank" rel="noopener">boneyland/frameslice</a></dd>
+          <dt>Commit</dt>
+          <dd id="commit"></dd>
+          <dt>Date</dt>
+          <dd id="commit-date"></dd>
+        </dl>
+        <div class="answers">
+          <button autofocus>Close</button>
         </div>
       </form>
     </dialog>

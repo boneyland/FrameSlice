@@ -58,14 +58,14 @@ header {
   justify-content: end;
 }
 
-.history button {
+:is(.history, .open-buttons) button {
   display: grid;
   place-items: center;
   width: max(40px, var(--tap));
   padding: 0;
 }
 
-.history svg {
+:is(.history, .open-buttons) button:not(.more) svg {
   width: 20px;
   fill: none;
   stroke: currentColor;
@@ -152,7 +152,7 @@ header {
 
 /* Locked, while exporting or opening another file. The picture and the track stay at full strength. */
 #edit-tools[inert] > *,
-.open-buttons:has([inert]),
+.open-buttons > [inert],
 #settings[inert],
 #workspace[inert] :is(.transport, #sequence),
 #export-bar[inert] {
@@ -218,13 +218,11 @@ body[data-layout='narrow'][data-screen='editor'] {
   white-space: normal;
 }
 
-/* Their text lines up with the edge, as they have no fill. */
 [data-layout='narrow'] .open-buttons {
-  gap: 0;
-  margin: 0 -8px 0 auto;
+  margin-left: auto;
 }
 
-[data-layout='narrow'] :is(.view-switch, .open-buttons) button {
+[data-layout='narrow'] .view-switch button {
   min-width: var(--tap);
   padding: 0 8px;
 }

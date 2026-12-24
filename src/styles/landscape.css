@@ -59,6 +59,10 @@
   gap: 0;
 }
 
+[data-layout='short'] .open-buttons {
+  grid-template-columns: repeat(3, 1fr);
+}
+
 [data-layout='short'] header button {
   width: auto;
   min-width: 0;
