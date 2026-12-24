@@ -7,6 +7,9 @@ services:
     staticPublishPath: ./dist
     # Deploy only once the GitHub Actions checks have passed.
     autoDeployTrigger: checksPass
+    # each pull request gets a temporary deployment, linked on the PR; a Blueprint without this turns them off
+    previews:
+      generation: automatic
     headers:
       # These two let FFmpeg use several threads.
       - path: /*
