@@ -1,7 +1,7 @@
 import { fitInside, type Size } from '../core/geometry';
 import { resultTime } from '../core/parts';
 import { canCopyFrame } from '../media/copyable';
-import type { Editor } from '../state/editor';
+import type { Editor, SourceInfo } from '../state/editor';
 import { byId } from './dom';
 import type { Player } from './player';
 
@@ -18,8 +18,15 @@ export const lookOf = ({ source, picture, output, state: { crop, orientation } }
   orientation,
 });
 
-/** Draws the frame being shown as it will be exported, onto a canvas set to the given size. */
-function drawResult(canvas: HTMLCanvasElement, context: CanvasRenderingContext2D, look: Look, player: Player, size: Size) {
+/** Draws a frame of a file as it will be exported, onto a canvas set to the given size. */
+function drawResult(
+  canvas: HTMLCanvasElement,
+  context: CanvasRenderingContext2D,
+  look: Look,
+  file: SourceInfo,
+  frame: HTMLVideoElement | HTMLCanvasElement,
+  size: Size,
+) {
   const { source, picture, crop, orientation } = look;
   canvas.width = size.width;
   canvas.height = size.height;
@@ -27,7 +34,7 @@ function drawResult(canvas: HTMLCanvasElement, context: CanvasRenderingContext2D
   // Shows around files that don't fill the frame.
   context.fillStyle = '#000';
   context.fillRect(0, 0, canvas.width, canvas.height);
-  const fitted = fitInside(player.file, source);
+  const fitted = fitInside(file, source);
 
   // Reads bottom to top: turn the source, mirror it, move the crop to the origin, scale to size.
   context.imageSmoothingQuality = 'high';
@@ -36,10 +43,13 @@ function drawResult(canvas: HTMLCanvasElement, context: CanvasRenderingContext2D
   context.translate(picture.width / 2, picture.height / 2);
   if (orientation.mirrored) context.scale(-1, 1);
   context.rotate((orientation.rotation * Math.PI) / 180);
-  context.drawImage(player.video, -fitted.width / 2, -fitted.height / 2, fitted.width, fitted.height);
+  context.drawImage(frame, -fitted.width / 2, -fitted.height / 2, fitted.width, fitted.height);
 }
 
 const unreadable = () => new Error('the video can’t be read.');
+
+/** Thrown when the browser plays a video but can't read its picture. */
+export class PictureError extends Error {}
 
 /** The frame being shown, as a PNG with the given edits applied, at the full size of the export. */
 export async function captureFrame(look: Look, player: Player, signal: AbortSignal): Promise<Blob> {
@@ -49,11 +59,16 @@ export async function captureFrame(look: Look, player: Player, signal: AbortSign
     if (player.video.error) throw unreadable();
     await frameReady(player.video, signal);
   }
-  if (!canCopyFrame(player.video)) throw new Error('this browser can’t read the picture of this video.');
+  if (!canCopyFrame(player.video)) throw new PictureError('this browser can’t read the picture of this video.');
+  return pngOf(look, player.file, player.video);
+}
+
+/** A frame of a file as a PNG, like `captureFrame`. */
+export async function pngOf(look: Look, file: SourceInfo, frame: HTMLVideoElement | HTMLCanvasElement): Promise<Blob> {
   const canvas = document.createElement('canvas');
   const context = canvas.getContext('2d', { alpha: false });
   if (!context) throw new Error('the browser is out of memory.');
-  drawResult(canvas, context, look, player, look.output);
+  drawResult(canvas, context, look, file, frame, look.output);
   const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'));
   // Frees the pixels at once: a large frame takes hundreds of megabytes.
   canvas.width = canvas.height = 0;
@@ -88,7 +103,7 @@ export function mountResult(editor: Editor, player: Player) {
   const draw = () => {
     const { output } = editor;
     const shrink = Math.min(1, MAX_PREVIEW_SIDE / Math.max(output.width, output.height));
-    drawResult(canvas, context, lookOf(editor), player, {
+    drawResult(canvas, context, lookOf(editor), player.file, player.video, {
       width: Math.max(1, Math.round(output.width * shrink)),
       height: Math.max(1, Math.round(output.height * shrink)),
     });

@@ -129,6 +129,13 @@
             <div id="track">
               <div id="film"></div>
               <div id="segments"></div>
+              <div id="stills" hidden>
+                <div>
+                  <span id="stills-status" role="status"></span>
+                  <button id="get-stills" type="button">Get stills</button>
+                  <button id="cancel-stills" type="button">Cancel</button>
+                </div>
+              </div>
               <div id="playhead"></div>
               <div id="trim-start" class="trim-handle" role="slider" tabindex="0" aria-label="Start of part"></div>
               <div id="trim-end" class="trim-handle" role="slider" tabindex="0" aria-label="End of part"></div>
@@ -291,5 +298,16 @@
         </div>
       </aside>
     </div>
+
+    <dialog id="ffmpeg-dialog" aria-labelledby="ffmpeg-title">
+      <form method="dialog">
+        <h2 id="ffmpeg-title">This browser can’t read this video’s picture</h2>
+        <p>It plays the video, but can’t show stills on the track or save frames. FFmpeg can, after a download of about <span id="ffmpeg-size"></span>. Exports may need it too.</p>
+        <div class="answers">
+          <button value="no">Not now</button>
+          <button class="primary" value="yes" autofocus>Download FFmpeg</button>
+        </div>
+      </form>
+    </dialog>
   </body>
 </html>

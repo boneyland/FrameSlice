@@ -5,11 +5,15 @@ import { formatTime } from '../core/time';
 import type { Clip } from '../media/clip';
 import { chooseDestination, type Destination } from '../media/destination';
 import { chooseEngine, ExportError, runnerFor, type Engine } from '../media/export';
+import type { ExportRequest } from '../media/export/types';
+import { urgently } from '../media/priority';
+import { shownFrame } from '../media/shown-frame';
 import type { Editor, SourceInfo } from '../state/editor';
 import { byId } from './dom';
+import { mayUseFfmpeg } from './ffmpeg-consent';
 import { setLocked } from './locked';
 import type { Player } from './player';
-import { captureFrame, lookOf } from './result';
+import { captureFrame, lookOf, PictureError, pngOf } from './result';
 
 const codecNames: Record<string, string> = { avc: 'H.264', hevc: 'H.265', vp9: 'VP9', vp8: 'VP8', av1: 'AV1' };
 
@@ -89,7 +93,7 @@ export function mountExport(clips: ReadonlyMap<SourceInfo, Clip>, editor: Editor
       const engine = await chooseEngine(used, recipe);
       say(engine.kind === 'ffmpeg' ? 'Loading FFmpeg…' : 'Exporting…');
       const runExport = await runnerFor(engine, recipe);
-      const warnings = await runExport({
+      const request: ExportRequest = {
         clips: used,
         recipe,
         destination,
@@ -99,7 +103,8 @@ export function mountExport(clips: ReadonlyMap<SourceInfo, Clip>, editor: Editor
           say(`Exporting… ${Math.floor(fraction * 100)}%`);
         },
         onStatus: say,
-      });
+      };
+      const warnings = await urgently(() => runExport(request));
       job.signal.throwIfAborted();
       const bytes = await destination.finish();
       markSaved();
@@ -124,15 +129,31 @@ export function mountExport(clips: ReadonlyMap<SourceInfo, Clip>, editor: Editor
     try {
       const look = lookOf(editor);
       const { width, height } = look.output;
-      const { name } = clips.get(player.file)!.file;
-      const time = formatTime(player.video.currentTime).replaceAll(':', '-');
+      const { file, video } = player;
+      const shown = { file, time: video.currentTime, start: shownFrame(video) };
+      const { name } = clips.get(shown.file)!.file;
+      const time = formatTime(shown.time).replaceAll(':', '-');
       // Started before the save dialog opens, to catch the frame that was showing at the click.
       const capture = captureFrame(look, player, signal);
       // Reported below, once the dialog has closed.
       capture.catch(() => {});
       destination = await chooseDestination(name, 'png', `frame-${time}`);
       if (!destination) return;
-      await destination.write(new Uint8Array(await (await capture).arrayBuffer()));
+      const picture = await capture.catch(async (error) => {
+        if (!(error instanceof PictureError)) throw error;
+        if (!(await mayUseFfmpeg(signal, true))) return null;
+        say('Loading FFmpeg…');
+        // A seek that was under way at the click has ended by now.
+        if (video.currentTime === shown.time) shown.start ??= shownFrame(video);
+        const { readFrame } = await import('../media/ffmpeg-frames');
+        const frame = await urgently(() => readFrame(clips.get(shown.file)!, shown.time, shown.start, signal, say));
+        return pngOf(look, shown.file, frame);
+      });
+      if (!picture) {
+        await destination.discard();
+        return say('');
+      }
+      await destination.write(new Uint8Array(await picture.arrayBuffer()));
       const bytes = await destination.finish();
       if (signal.aborted) return;
       const changed = JSON.stringify(lookOf(editor)) !== JSON.stringify(look);

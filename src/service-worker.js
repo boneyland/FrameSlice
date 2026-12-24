@@ -4,7 +4,7 @@
 const VERSION = '__VERSION__';
 /** Everything but the FFmpeg engines, saved on the first visit. */
 const APP = __APP__;
-/** Large, so each is saved once an export or a subtitle search has needed it. */
+/** Large, so each is saved once something has needed it. */
 const ENGINES = __ENGINES__;
 /** Changes with the headers the host sends. The names of the engines don't, and saved ones keep their old headers. */
 const HEADERS = '__HEADERS__';

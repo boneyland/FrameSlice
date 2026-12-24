@@ -8,12 +8,13 @@ Remove an entry when it's done. "Seen" means that somebody watched it happen. "R
 
 - **FFmpeg could still hang at "Starting FFmpeg…"** if its small script (0.1 MB) stalls, as the 30-second limit only covers the large file. Cancel works. Read. `start` in `src/media/export/ffmpeg.ts`.
 - **The development server's page is slow to load on a phone** with `npm run dev -- --host`. It does load fully. Seen.
+- **Some steps with the arrow keys stay on the same frame**, as rounding lands them just before the next one starts. Seen in Chromium with a 15 fps clip. `step` in `src/ui/player.ts`. `src/media/shown-frame.ts` knows when the frame that is showing starts, which could help.
 
 ## Ideas
 
-- **Stills, Preview and Save frame in Firefox for Android.** The app now says that it can't show them, as Firefox can't copy frames that the phone's own chip decodes ([Mozilla's bug 1526207](https://bugzilla.mozilla.org/show_bug.cgi?id=1526207)).
+- **Preview in Firefox for Android.** The app says that there is none, as Firefox can't copy frames that the phone's own chip decodes ([Mozilla's bug 1526207](https://bugzilla.mozilla.org/show_bug.cgi?id=1526207)). FFmpeg reads the stills and saved frames there, but is too slow for playback.
   - Seen on the phone, in Firefox 163 beta: H.264, HEVC and VP9 play, but come out empty through `drawImage` and `createImageBitmap`, and as one flat colour through WebGL. For H.264 and VP9, `VideoFrame` and `captureStream` fail too. VP8 works in all of them. Waiting longer, playing first, or having the video in the page makes no difference. There is no `VideoDecoder`, even on a secure page.
-  - FFmpeg could read the frames instead, at the cost of loading it first. Or wait for Firefox: `canCopyFrame` in `src/media/copyable.ts` notices by itself when it works.
+  - Turning and cropping the player itself with CSS could show most edits. If Firefox gets better, `canCopyFrame` in `src/media/copyable.ts` notices by itself.
 - **Say when a trim time is wrong.** Start and End silently go back to the old time today. Left out of the redesign on purpose.
 
 ## Not checked yet

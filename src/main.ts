@@ -6,6 +6,7 @@ import './styles/layout.css';
 import './styles/landscape.css';
 
 import { ClipError, openClip, type Clip } from './media/clip';
+import { watchFrames } from './media/shown-frame';
 import { Editor, type SourceInfo } from './state/editor';
 import { loadPreferences, savePreferences } from './state/preferences';
 import { mountCommand } from './ui/command-panel';
@@ -225,6 +226,7 @@ function loadVideo(file: File, signal: AbortSignal): Promise<HTMLVideoElement> {
   video.preload = 'auto';
   // Firefox would let Tab stop on it, though it has no controls.
   video.tabIndex = -1;
+  watchFrames(video);
   byId('videos').append(video);
   const unload = () => {
     URL.revokeObjectURL(url);

@@ -2,6 +2,7 @@ import { formatSrt, joinTracks, retimeCues, type CueTrack } from '../core/subtit
 import type { Clip } from '../media/clip';
 import { chooseDestination } from '../media/destination';
 import { ExportError } from '../media/export/types';
+import { urgently } from '../media/priority';
 import type { Editor, SourceInfo } from '../state/editor';
 import { byId } from './dom';
 
@@ -59,7 +60,7 @@ export function mountSubtitles(clips: ReadonlyMap<SourceInfo, Clip>, editor: Edi
       const { readSubtitles } = await import('../media/subtitles');
       for (const file of editor.state.files) {
         if (known.has(file)) continue;
-        const result = await readSubtitles(clips.get(file)!.file, AbortSignal.any([job.signal, signal]), say);
+        const result = await urgently(() => readSubtitles(clips.get(file)!.file, AbortSignal.any([job.signal, signal]), say));
         known.set(file, { ...result, tracks: result.tracks.filter(({ cues }) => cues.length > 0) });
       }
       show();

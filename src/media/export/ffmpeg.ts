@@ -15,6 +15,17 @@ declare const __ENGINE_SIZES__: { single: number; threaded: number };
 
 const CHUNK = 4 * 1024 * 1024;
 
+/** How much there is to download, in bytes. */
+export const engineSize = () => (threadCount() > 1 ? __ENGINE_SIZES__.threaded : __ENGINE_SIZES__.single);
+
+/** Whether the service worker has kept it from an earlier use. */
+export async function isEngineSaved(): Promise<boolean> {
+  // Only secure pages have it.
+  if (!('caches' in globalThis)) return false;
+  const url = threadCount() > 1 ? threadedWasm : singleWasm;
+  return (await caches.match(new URL(url, document.baseURI).href).catch(() => undefined)) !== undefined;
+}
+
 /** Exports on the CPU with FFmpeg compiled to WebAssembly, for browsers without usable codecs of their own. */
 export const exportWithFfmpeg: RunExport = async ({ clips, recipe, destination, signal, onProgress, onStatus }) => {
   const ffmpeg = await loadFfmpeg(signal, onStatus, threadCount(recipe));

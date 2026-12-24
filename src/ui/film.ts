@@ -1,8 +1,11 @@
 import { tilesIn, type Tile } from '../core/zoom';
 import type { Clip } from '../media/clip';
+import { ExportError } from '../media/export/types';
 import { evenTimes, filmstrip } from '../media/filmstrip';
+import { inBackground } from '../media/priority';
 import type { Editor, SourceInfo } from '../state/editor';
-import { byId, cover } from './dom';
+import { byId, cover, passFocus } from './dom';
+import { allowFfmpeg, mayUseFfmpeg } from './ffmpeg-consent';
 import { STILLS } from './sequence';
 import type { TrackView } from './zoom';
 
@@ -16,21 +19,10 @@ const REST = 150;
 
 type Strip = { element: HTMLElement; stills: HTMLCanvasElement[]; tiles: Map<string, HTMLCanvasElement> };
 
-/** Says why a strip is empty. */
-function noStills() {
-  const note = document.createElement('div');
-  note.className = 'no-stills';
-  const text = document.createElement('span');
-  const where = document.createElement('i');
-  where.textContent = ' in this browser';
-  text.append('No stills', where);
-  note.append(text);
-  return note;
-}
-
 /**
  * One strip of stills for each file, as wide as the file is long. `onStill` runs as each still becomes ready. Zooming in
  * replaces them with closer ones, only for the stretch on screen.
+ * Where the browser can't read the picture, FFmpeg does, if the user agrees. It's too slow for closer ones.
  */
 export function mountFilm(
   clips: ReadonlyMap<SourceInfo, Clip>,
@@ -48,6 +40,9 @@ export function mountFilm(
   let drawing = Promise.resolve();
   let job = new AbortController();
   signal.addEventListener('abort', () => job.abort());
+
+  /** Files that need FFmpeg, and how many of their stills it has tried. */
+  const unreadable = new Map<SourceInfo, number>();
 
   const queue = (work: () => Promise<void>, stop: AbortSignal) => {
     drawing = drawing.then(async () => {
@@ -78,23 +73,110 @@ export function mountFilm(
     const made: Strip = { element, stills: [], tiles: new Map() };
     strips.set(file, made);
     stills.set(file, made.stills);
-    const note = noStills();
     queue(async () => {
       for await (const still of filmstrip(clip, evenTimes(file.duration, STILLS), STILL_HEIGHT, signal)) {
         if (signal.aborted) return;
-        if (!still) {
-          // At once, as the rest can take a while.
-          if (made.stills.length === 0) element.append(note);
-          continue;
+        if (still) addStill(file, made, still);
+        else if (!clip.decodable) {
+          unreadable.set(file, 0);
+          void readStills();
+          return;
         }
-        note.remove();
-        element.append(still);
-        made.stills.push(still);
-        onStill();
       }
     }, signal);
     return made;
   };
+
+  const addStill = (file: SourceInfo, { element, stills: ready, tiles }: Strip, still: HTMLCanvasElement) => {
+    element.append(still);
+    ready.push(still);
+    if (unreadable.has(file)) {
+      for (const [key, tile] of tiles) {
+        const [count, index] = key.split(':').map(Number) as [number, number];
+        cover(tile, nearest(ready, (index + 0.5) / count)!);
+      }
+    }
+    onStill();
+  };
+
+  /** `at` is how far into the file, from 0 to 1. */
+  const nearest = (ready: HTMLCanvasElement[], at: number) => ready[Math.min(Math.floor(at * STILLS), ready.length - 1)];
+
+  const panel = byId('stills');
+  const status = byId('stills-status');
+  const get = byId<HTMLButtonElement>('get-stills');
+  const cancel = byId<HTMLButtonElement>('cancel-stills');
+  let reading: AbortController | null = null;
+
+  /** `button` is what can be done about it. */
+  const say = (text: string, button: HTMLButtonElement, tone: 'info' | 'error' = 'info') => {
+    panel.hidden = false;
+    // The words make way when the track also has names on it.
+    const [, words, amount] = /^(\D+)(.*)$/.exec(text)!;
+    const long = document.createElement('i');
+    long.textContent = words!;
+    status.replaceChildren(long, amount!);
+    status.dataset.tone = tone;
+    const other = button === get ? cancel : get;
+    button.hidden = false;
+    passFocus(other, button.id);
+    other.hidden = true;
+  };
+  const sayMissing = () => say('No stills in this browser', get);
+  panel.hidden = true;
+
+  /** Has FFmpeg read the stills that are missing, one file at a time. Files found meanwhile get their turn too. */
+  const readStills = async () => {
+    if (reading) return;
+    const stop = new AbortController();
+    reading = stop;
+    sayMissing();
+    try {
+      await inBackground(async (signal) => {
+        if (!(await mayUseFfmpeg(signal))) return sayMissing();
+        say('Loading FFmpeg…', cancel);
+        const ffmpeg = await import('../media/ffmpeg-frames');
+        for (;;) {
+          const next = [...unreadable].find(([, tried]) => tried < STILLS);
+          if (!next) break;
+          const [file, tried] = next;
+          const made = strips.get(file)!;
+          const times = evenTimes(file.duration, STILLS).slice(tried);
+          for await (const still of ffmpeg.readStills(clips.get(file)!, times, STILL_HEIGHT, signal, (text) => say(text, cancel))) {
+            const done = unreadable.get(file)! + 1;
+            unreadable.set(file, done);
+            say(`Reading stills… ${done} of ${STILLS}`, cancel);
+            if (still) addStill(file, made, still);
+          }
+          if (made.stills.length === 0) {
+            // For another try.
+            unreadable.set(file, 0);
+            throw new ExportError('FFmpeg couldn’t read this video.');
+          }
+        }
+        passFocus(cancel, 'play');
+        panel.hidden = true;
+      }, AbortSignal.any([signal, stop.signal]));
+    } catch (error) {
+      if (signal.aborted) return;
+      if (stop.signal.aborted) sayMissing();
+      else {
+        console.error(error);
+        say(error instanceof ExportError ? error.message : 'Couldn’t read the stills.', get, 'error');
+      }
+    } finally {
+      reading = null;
+    }
+  };
+  get.addEventListener(
+    'click',
+    () => {
+      allowFfmpeg();
+      void readStills();
+    },
+    { signal },
+  );
+  cancel.addEventListener('click', () => reading?.abort(), { signal });
 
   const middle = ({ start, end }: Tile) => (start + end) / 2;
 
@@ -115,8 +197,8 @@ export function mountFilm(
       canvas.height = STILL_HEIGHT;
       canvas.style.left = `${(tile.index / tile.count) * 100}%`;
       canvas.style.width = `${100 / tile.count}%`;
-      const nearest = ready[Math.min(Math.floor((middle(tile) / file.duration) * STILLS), ready.length - 1)];
-      if (nearest) cover(canvas, nearest);
+      const still = nearest(ready, middle(tile) / file.duration);
+      if (still) cover(canvas, still);
       element.append(canvas);
       tiles.set(key, canvas);
     }
@@ -137,7 +219,7 @@ export function mountFilm(
       const tiles = wanted
         .map((tile) => ({ time: middle(tile), canvas: made.tiles.get(`${tile.count}:${tile.index}`)! }))
         .filter(({ canvas }) => !exact.has(canvas));
-      if (tiles.length) missing.push({ file, tiles });
+      if (tiles.length && !unreadable.has(file)) missing.push({ file, tiles });
     });
     if (missing.length === 0 || signal.aborted) return;
 

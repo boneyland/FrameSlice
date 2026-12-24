@@ -139,6 +139,40 @@ input[type='number'] {
   color: var(--error);
 }
 
+dialog {
+  width: min(440px, 100vw - 32px);
+  padding: 20px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+  color: var(--text);
+}
+
+dialog::backdrop {
+  background: rgb(0 0 0 / 0.6);
+}
+
+dialog h2 {
+  font-size: 17px;
+  line-height: 1.3;
+}
+
+dialog p {
+  margin: 10px 0 20px;
+  color: var(--muted);
+}
+
+dialog .answers {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: end;
+  gap: 8px;
+}
+
+dialog .answers button {
+  min-height: max(42px, var(--tap));
+}
+
 /* Screens */
 
 body[data-screen='start'] #editor-screen,
