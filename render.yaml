@@ -2,7 +2,7 @@
 services:
   - type: web
     runtime: static
-    name: video-cropper
+    name: frameslice
     buildCommand: npm ci --include=dev && npm run build
     staticPublishPath: ./dist
     # Deploy only once the GitHub Actions checks have passed.

@@ -1,5 +1,5 @@
 {
-  "name": "video-cropper",
+  "name": "frameslice",
   "private": true,
   "version": "0.1.0",
   "description": "Crop, trim, join and export videos in the browser. Nothing is uploaded.",

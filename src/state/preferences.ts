@@ -3,7 +3,7 @@ import type { Container, Quality } from '../core/ffmpeg-command';
 /** What is remembered between visits. */
 export type Preferences = { container: Container; quality: Quality };
 
-const KEY = 'video-cropper:preferences';
+const KEY = 'frameslice:preferences';
 
 // Records, so that the compiler notices when a new choice is missing here.
 const containers: Record<Container, true> = { mp4: true, webm: true, webp: true };

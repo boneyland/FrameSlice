@@ -1,4 +1,4 @@
-# Video Cropper
+# FrameSlice
 
 Crop, trim, cut out, reorder and join parts of one or more videos, and rotate, flip, resize and change the frame rate, in the browser. Nothing is uploaded.
 
@@ -186,6 +186,6 @@ These are by design or can't be helped. Known bugs are in the [backlog](docs/bac
 
 ## Licences
 
-Video Cropper is free software under the [GNU General Public License](LICENSE), version 3 or, at your option, any later version (GPL-3.0-or-later).
+FrameSlice is free software under the [GNU General Public License](LICENSE), version 3 or, at your option, any later version (GPL-3.0-or-later).
 
 The FFmpeg WebAssembly builds (`@ffmpeg/core`, `@ffmpeg/core-mt`) are GPL-2.0-or-later, and Mediabunny is MPL-2.0. Check what they ask of you before distributing the app.

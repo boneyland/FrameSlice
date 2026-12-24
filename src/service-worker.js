@@ -10,7 +10,7 @@ const ENGINES = __ENGINES__;
 const HEADERS = '__HEADERS__';
 
 // With the address, as copies of the app on one host share their storage.
-const PREFIX = `video-cropper:${self.registration.scope}:`;
+const PREFIX = `frameslice:${self.registration.scope}:`;
 const APP_CACHE = `${PREFIX}app-${VERSION}`;
 const ENGINE_CACHE = `${PREFIX}engines-${HEADERS}`;
 

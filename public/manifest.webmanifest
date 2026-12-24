@@ -1,6 +1,6 @@
 {
-  "name": "Video Cropper",
-  "short_name": "Video Cropper",
+  "name": "FrameSlice",
+  "short_name": "FrameSlice",
   "description": "Crop, trim and join videos on your own device. Nothing is uploaded.",
   "start_url": "./",
   "scope": "./",
