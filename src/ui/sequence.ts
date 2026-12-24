@@ -24,6 +24,10 @@ export function mountSequence(
   const list = byId('part-list');
   const earlier = byId<HTMLButtonElement>('move-earlier');
   const later = byId<HTMLButtonElement>('move-later');
+  /** The part last scrolled to, and among how many. */
+  let inSight = '';
+  /** A list that scrolls would move the parts under the pointer. */
+  let dragging = false;
   const drawn = new WeakMap<HTMLCanvasElement, HTMLCanvasElement>();
 
   const select = (index: number) => {
@@ -52,6 +56,7 @@ export function mountSequence(
       ({ pointerType }) => {
         tapped = pointerType === 'touch' && document.body.dataset.layout === 'short';
         if (tapped) return null;
+        dragging = true;
         button.focus();
         select(index);
         editor.beginStep();
@@ -64,6 +69,7 @@ export function mountSequence(
         };
       },
       () => {
+        dragging = false;
         editor.endStep();
         (list.children[editor.state.selected] as HTMLElement | undefined)?.focus();
       },
@@ -71,6 +77,17 @@ export function mountSequence(
     // Other presses have already selected it on the way down; this is for taps and the keyboard.
     button.addEventListener('click', (event) => (tapped || event.detail === 0) && select(index), { signal });
     return button;
+  };
+
+  /** Scrolls only the list, as the page or panel around it may be showing something else. */
+  const bringIntoSight = (item: Element) => {
+    const { paddingTop, paddingBottom } = getComputedStyle(list);
+    const box = list.getBoundingClientRect();
+    const { top, bottom } = item.getBoundingClientRect();
+    const above = box.top + parseFloat(paddingTop) - top;
+    const below = bottom - (box.bottom - parseFloat(paddingBottom));
+    if (above > 0) list.scrollTop -= above;
+    else if (below > 0) list.scrollTop += below;
   };
 
   const draw = () => {
@@ -109,6 +126,11 @@ export function mountSequence(
         cover(thumb, still);
       }
     });
+
+    const now = `${selected} of ${parts.length}`;
+    if (dragging || now === inSight) return;
+    inSight = now;
+    bringIntoSight(list.children[selected]!);
   };
 
   earlier.addEventListener('click', () => editor.movePart(editor.state.selected - 1), { signal });

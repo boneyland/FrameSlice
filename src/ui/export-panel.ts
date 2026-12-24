@@ -36,20 +36,32 @@ export function mountExport(clips: ReadonlyMap<SourceInfo, Clip>, editor: Editor
   /** `changed` is whether what was saved has been edited since the saving began. Videos can still join the track then. */
   const saySaved = (text: string, changed: boolean) =>
     say(changed ? `${text} Changes made meanwhile aren’t in it.` : text);
+  /** The button that gets the focus back once it can be used again. */
+  let pressed: HTMLElement | null = null;
+  /** Buttons lose the focus once they're disabled or hidden, some browsers only a moment later. */
+  const focusIsLost = () => [document.body, start, saveFrame, cancel].includes(document.activeElement as HTMLElement);
   const setRunning = (on: boolean) => {
+    // Whoever cancels with the keyboard goes back to Export.
+    if (!on && document.activeElement === cancel) pressed = start;
     setLocked(on);
     start.hidden = on;
     saveFrame.hidden = on;
     running.hidden = !on;
     progress.value = 0;
+    if (on && pressed && focusIsLost()) cancel.focus();
   };
   const setBusy = (on: boolean) => {
+    // Only for the keyboard. After a click, Space is to play the video, not to cancel the export.
+    if (on) pressed = [start, saveFrame].find((button) => button.matches(':focus-visible')) ?? null;
     start.disabled = on;
     saveFrame.disabled = on;
+    if (on) return;
+    if (pressed && focusIsLost()) pressed.focus();
+    pressed = null;
   };
   say('');
-  setBusy(false);
   setRunning(false);
+  setBusy(false);
   mountEngineNote(clips, editor, signal);
   editor.subscribe(({ container, parts }) => {
     start.textContent = `Export ${formatNames[container]}`;
@@ -86,6 +98,7 @@ export function mountExport(clips: ReadonlyMap<SourceInfo, Clip>, editor: Editor
           progress.value = fraction;
           say(`Exporting… ${Math.floor(fraction * 100)}%`);
         },
+        onStatus: say,
       });
       job.signal.throwIfAborted();
       const bytes = await destination.finish();
@@ -100,8 +113,8 @@ export function mountExport(clips: ReadonlyMap<SourceInfo, Clip>, editor: Editor
       }
     } finally {
       current = null;
-      setBusy(false);
       setRunning(false);
+      setBusy(false);
     }
   };
 

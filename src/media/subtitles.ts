@@ -6,9 +6,17 @@ export type SubtitleTrack = SubtitleStream & { cues: Cue[] };
 
 const TEXT_CODECS = ['subrip', 'srt', 'ass', 'ssa', 'mov_text', 'webvtt', 'text'];
 
-/** Reads every text subtitle track, with times as they are in the source. `images` counts those that aren't text. */
-export async function readSubtitles(file: File, signal: AbortSignal): Promise<{ tracks: SubtitleTrack[]; images: number }> {
-  const ffmpeg = await loadFfmpeg(signal);
+/**
+ * Reads every text subtitle track, with times as they are in the source. `images` counts those that aren't text.
+ * `onStatus` gets what is happening, for showing to the user.
+ */
+export async function readSubtitles(
+  file: File,
+  signal: AbortSignal,
+  onStatus: (text: string) => void,
+): Promise<{ tracks: SubtitleTrack[]; images: number }> {
+  const ffmpeg = await loadFfmpeg(signal, onStatus);
+  onStatus('Reading subtitles…');
   const stop = () => ffmpeg.terminate();
   signal.addEventListener('abort', stop, { once: true });
   const log: string[] = [];

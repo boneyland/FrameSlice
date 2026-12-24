@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { readdirSync, readFileSync } from 'node:fs';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { defineConfig, type Plugin } from 'vite';
 
@@ -9,6 +9,8 @@ const headers = {
   'Cross-Origin-Opener-Policy': 'same-origin',
   'Cross-Origin-Embedder-Policy': 'require-corp',
 };
+
+const engineSize = (core: string) => statSync(`node_modules/@ffmpeg/${core}/dist/esm/ffmpeg-core.wasm`).size;
 
 /** Adds the service worker to the build, with a list of all files to save for offline use. */
 function offline(): Plugin {
@@ -64,6 +66,8 @@ export default defineConfig({
   base: './',
   // The media library is most of the main bundle and is needed straight away.
   build: { target: 'es2022', chunkSizeWarningLimit: 800 },
+  // To show how much of FFmpeg has loaded, as hosts that compress it don't say how large it is.
+  define: { __ENGINE_SIZES__: JSON.stringify({ single: engineSize('core'), threaded: engineSize('core-mt') }) },
   worker: { format: 'es' },
   // Pre-bundling breaks the address of its worker script.
   optimizeDeps: { exclude: ['@ffmpeg/ffmpeg'] },

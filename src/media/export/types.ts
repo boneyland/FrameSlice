@@ -13,6 +13,8 @@ export type ExportRequest = {
   /** Aborting stops the export; the returned promise then rejects. */
   signal: AbortSignal;
   onProgress(fraction: number): void;
+  /** Says what is happening before there is any progress. */
+  onStatus(text: string): void;
 };
 
 /** Resolves to things the user should know about the result, such as missing sound. */

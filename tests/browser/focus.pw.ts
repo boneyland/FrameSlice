@@ -48,3 +48,44 @@ test('Dismiss passes the focus on when the next add takes it away', async ({ pag
   await expect(page.locator('#dismiss-notice')).toBeHidden();
   await expect(page.locator('#add-videos')).toBeFocused();
 });
+
+test('Export passes the focus to Cancel, and gets it back', async ({ page }) => {
+  await openApp(page);
+  await page.selectOption('#container', 'webm');
+  for (const end of ['cancelled', 'Saved']) {
+    await page.evaluate(() => void (window.holdExport = true));
+    await page.focus('#export');
+    await page.keyboard.press('Enter');
+    await expect(page.locator('#cancel')).toBeFocused();
+    if (end === 'cancelled') await page.keyboard.press('Enter');
+    await page.evaluate(() => void (window.holdExport = false));
+    await expect(page.locator('#export-status')).toContainText(end, { timeout: 15_000 });
+    await expect(page.locator('#export')).toBeFocused();
+  }
+});
+
+test('an export leaves the focus where it went meanwhile', async ({ page }) => {
+  await openApp(page);
+  await page.selectOption('#container', 'webm');
+  await page.evaluate(() => void (window.holdExport = true));
+  await page.focus('#export');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#cancel')).toBeFocused();
+  await page.focus('#add-videos');
+  await page.focus('#command-details summary');
+  await page.evaluate(() => void (window.holdExport = false));
+  await expect(page.locator('#export-status')).toContainText('Saved', { timeout: 15_000 });
+  await expect(page.locator('#command-details summary')).toBeFocused();
+});
+
+test('Save frame keeps the focus', async ({ page }) => {
+  await openApp(page);
+  await page.evaluate(() => void (window.holdFrame = true));
+  await page.focus('#save-frame');
+  await page.keyboard.press('Enter');
+  // Time for the browser to take the focus off a button that can't be used.
+  await page.waitForTimeout(200);
+  await page.evaluate(() => void (window.holdFrame = false));
+  await expect(page.locator('#export-status')).toContainText('Saved');
+  await expect(page.locator('#save-frame')).toBeFocused();
+});

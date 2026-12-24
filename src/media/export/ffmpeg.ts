@@ -4,15 +4,20 @@ import singleWasm from '@ffmpeg/core/wasm?url';
 import threadedCore from '@ffmpeg/core-mt?url';
 import threadedWasm from '@ffmpeg/core-mt/wasm?url';
 import { ffmpegArgs } from '../../core/ffmpeg-command';
+import { loadingLabel } from '../../core/labels';
 import { totalLength } from '../../core/parts';
+import { download } from './download';
 import { threadCount } from './threads';
 import { ExportError, type RunExport } from './types';
+
+/** In bytes, from vite.config.ts. */
+declare const __ENGINE_SIZES__: { single: number; threaded: number };
 
 const CHUNK = 4 * 1024 * 1024;
 
 /** Exports on the CPU with FFmpeg compiled to WebAssembly, for browsers without usable codecs of their own. */
-export const exportWithFfmpeg: RunExport = async ({ clips, recipe, destination, signal, onProgress }) => {
-  const ffmpeg = await loadFfmpeg(signal, threadCount(recipe));
+export const exportWithFfmpeg: RunExport = async ({ clips, recipe, destination, signal, onProgress, onStatus }) => {
+  const ffmpeg = await loadFfmpeg(signal, onStatus, threadCount(recipe));
   const stop = () => ffmpeg.terminate();
   signal.addEventListener('abort', stop, { once: true });
 
@@ -67,26 +72,42 @@ export async function mountInputs(ffmpeg: FFmpeg, files: File[]): Promise<string
   return blobs.map(({ name }) => `/in/${name}`);
 }
 
-export async function loadFfmpeg(signal: AbortSignal, threads = threadCount()): Promise<FFmpeg> {
+/** `onStatus` gets how much has loaded, for showing to the user. */
+export async function loadFfmpeg(
+  signal: AbortSignal,
+  onStatus: (text: string) => void,
+  threads = threadCount(),
+): Promise<FFmpeg> {
   if (threads > 1) {
     try {
-      return await start({ coreURL: threadedCore, wasmURL: threadedWasm, threads }, signal);
+      return await start({ coreURL: threadedCore, wasmURL: threadedWasm, size: __ENGINE_SIZES__.threaded, threads }, signal, onStatus);
     } catch (error) {
       signal.throwIfAborted();
+      // On a connection that stalls, the other build wouldn't arrive either.
+      if (error instanceof ExportError) throw error;
       console.warn('Multi-threaded FFmpeg did not start; using one thread instead', error);
     }
   }
   try {
-    return await start({ coreURL: singleCore, wasmURL: singleWasm }, signal);
+    return await start({ coreURL: singleCore, wasmURL: singleWasm, size: __ENGINE_SIZES__.single }, signal, onStatus);
   } catch (error) {
     signal.throwIfAborted();
+    if (error instanceof ExportError) throw error;
     console.error(error);
     throw new ExportError('Couldn’t load FFmpeg. Check your connection and try again.');
   }
 }
 
-async function start(config: { coreURL: string; wasmURL: string; threads?: number }, signal: AbortSignal) {
+async function start(
+  { size, ...config }: { coreURL: string; wasmURL: string; size: number; threads?: number },
+  signal: AbortSignal,
+  onStatus: (text: string) => void,
+) {
   signal.throwIfAborted();
+  // Not by FFmpeg itself, which doesn't say how far it has got and would wait for ever.
+  const wasm = await download(config.wasmURL, 'application/wasm', signal, (received) => onStatus(loadingLabel(received, size)));
+  onStatus('Starting FFmpeg…');
+  const wasmURL = URL.createObjectURL(wasm);
   const ffmpeg = new FFmpeg();
   const stop = () => ffmpeg.terminate();
   signal.addEventListener('abort', stop, { once: true });
@@ -95,13 +116,14 @@ async function start(config: { coreURL: string; wasmURL: string; threads?: numbe
       ...config,
       // The worker needs absolute addresses, as it lives in a different folder.
       coreURL: new URL(config.coreURL, document.baseURI).href,
-      wasmURL: new URL(config.wasmURL, document.baseURI).href,
+      wasmURL,
     });
     return ffmpeg;
   } catch (error) {
     ffmpeg.terminate();
     throw error;
   } finally {
+    URL.revokeObjectURL(wasmURL);
     signal.removeEventListener('abort', stop);
   }
 }

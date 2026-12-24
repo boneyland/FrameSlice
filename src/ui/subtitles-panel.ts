@@ -59,7 +59,7 @@ export function mountSubtitles(clips: ReadonlyMap<SourceInfo, Clip>, editor: Edi
       const { readSubtitles } = await import('../media/subtitles');
       for (const file of editor.state.files) {
         if (known.has(file)) continue;
-        const result = await readSubtitles(clips.get(file)!.file, AbortSignal.any([job.signal, signal]));
+        const result = await readSubtitles(clips.get(file)!.file, AbortSignal.any([job.signal, signal]), say);
         known.set(file, { ...result, tracks: result.tracks.filter(({ cues }) => cues.length > 0) });
       }
       show();

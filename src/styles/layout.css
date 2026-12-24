@@ -174,9 +174,12 @@ body[data-layout='narrow'][data-screen='editor'] {
   height: auto;
 }
 
+:root:has([data-layout='narrow'][data-screen='editor']) {
+  --stage: 36dvh;
+}
+
 /* Not a grid, whose rows would keep the stage and the export bar from sticking beyond themselves. */
 [data-layout='narrow'] #editor-screen {
-  --stage: 36dvh;
   display: flex;
   flex-direction: column;
   height: auto;
@@ -243,7 +246,7 @@ body[data-layout='narrow'][data-screen='editor'] {
 
   /* Keeps what gets the focus from ending up behind the stage. */
   :root:has([data-layout='narrow'][data-screen='editor']) {
-    scroll-padding-top: calc(36dvh + 8px);
+    scroll-padding-top: calc(var(--stage) + 8px);
   }
 }
 

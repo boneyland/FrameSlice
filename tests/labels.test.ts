@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { cropTag, resultSummary } from '../src/core/labels';
+import { cropTag, loadingLabel, resultSummary } from '../src/core/labels';
 
 it('sums up the result', () => {
   expect(resultSummary({ width: 720, height: 720 }, 24)).toBe('720 × 720, 0:24.00');
@@ -10,4 +10,8 @@ it('describes the crop while it changes', () => {
   const crop = { x: 280, y: 0, width: 720, height: 540 };
   expect(cropTag(crop, 'resize')).toBe('720 × 540');
   expect(cropTag(crop, 'move')).toBe('280, 0');
+});
+
+it('says how much of FFmpeg has loaded', () => {
+  expect(loadingLabel(13_500_000, 33_000_000)).toBe('Loading FFmpeg… 40%');
 });
