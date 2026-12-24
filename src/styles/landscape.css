@@ -1,0 +1,319 @@
+/*
+ * Short: for phones on their side. Everything fits one screen: the bar goes in a strip at the left, the play button
+ * beside the track, and all other controls in tabs at the right, where only the chosen tab scrolls.
+ */
+
+[data-layout='short'] #editor-screen {
+  height: 100dvh;
+  grid-template: auto minmax(0, 1fr) auto / 120px minmax(0, 1fr) clamp(240px, 34vw, 300px);
+}
+
+[data-layout='short'] #workspace {
+  display: contents;
+}
+
+/* The strip at the left. */
+
+[data-layout='short'] header {
+  grid-area: 1 / 1 / 3 / 2;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 2px;
+  min-height: 0;
+  padding: 2px 6px;
+  border: 0;
+  font-size: 12px;
+  line-height: 1.3;
+}
+
+[data-layout='short'] .file {
+  display: block;
+  white-space: normal;
+}
+
+[data-layout='short'] .file strong {
+  display: block;
+  white-space: nowrap;
+}
+
+[data-layout='short'] #file-info {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+@media (max-height: 279px) {
+  [data-layout='short'] #file-info {
+    display: none;
+  }
+}
+
+[data-layout='short'] #edit-tools {
+  display: contents;
+}
+
+[data-layout='short'] :is(.history, .view-switch, .open-buttons) {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0;
+}
+
+[data-layout='short'] header button {
+  width: auto;
+  min-width: 0;
+  padding: 0 2px;
+  white-space: normal;
+}
+
+/* The picture, with any messages above it. */
+
+[data-layout='short'] #notices {
+  grid-area: 1 / 2;
+  padding-inline: 8px;
+}
+
+[data-layout='short'] #notices:has([role='status']:not(:empty)) {
+  padding-block: 4px;
+}
+
+[data-layout='short'] :is(#notices [role='status'], #export-status) {
+  max-height: 60px;
+  overflow-y: auto;
+}
+
+/* Two messages would leave little of the picture. */
+[data-layout='short'] #notices:has(#open-status:not(:empty)):has(#add-status:not(:empty)) [role='status'] {
+  max-height: 40px;
+}
+
+[data-layout='short'] #stage {
+  --pad: 10px;
+  grid-area: 2 / 2;
+}
+
+/* The play button and the track. */
+
+[data-layout='short'] #timeline {
+  grid-area: 3 / 1 / 4 / 3;
+  display: grid;
+  /* The gap holds the margin beside the track, for the trim handles. The strip to swipe on lies over the track's row. */
+  grid-template: auto 0 / 72px minmax(0, 1fr);
+  column-gap: 25px;
+  padding: 4px 19px 5px 8px;
+}
+
+[data-layout='short'] .transport {
+  display: block;
+  grid-row: 1 / 3;
+  margin: 0;
+}
+
+[data-layout='short'] .playback {
+  flex-direction: column;
+  gap: 0;
+}
+
+[data-layout='short'] #clock {
+  min-width: 0;
+  font-size: 13px;
+  line-height: 18px;
+}
+
+[data-layout='short'] #track-scroll {
+  grid-column: 2;
+  margin-top: 0;
+}
+
+/* Lower than TRACK_HEIGHT in film.ts, but its stills are cut to fit. */
+[data-layout='short'] #track {
+  height: 44px;
+}
+
+[data-layout='short'] .trim-handle::after {
+  inset-block: 13px;
+}
+
+[data-layout='short'] .name {
+  padding-bottom: 5px;
+}
+
+/* Lower than it should be for touch, but it's wide, and every pixel comes off the picture. */
+@media (any-pointer: coarse) {
+  [data-layout='short'] #track-scroll[data-zoomed] {
+    padding-bottom: 29px;
+  }
+
+  [data-layout='short'] #track-scroll[data-zoomed] + #track-swipe {
+    grid-column: 2;
+    height: 24px;
+    margin-top: calc(-19px - var(--scrollbar, 0px));
+    margin-bottom: calc(-5px + var(--scrollbar, 0px));
+  }
+}
+
+/* The panel. */
+
+[data-layout='short'] aside {
+  grid-area: 1 / 3 / 4 / 4;
+}
+
+[data-layout='short'] #panel-tabs {
+  display: grid;
+  flex-shrink: 0;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--line);
+}
+
+[data-layout='short'] #panel-tabs button {
+  padding: 0;
+}
+
+[data-layout='short'] aside:not([data-tab='trim']) #panel-trim,
+[data-layout='short'] aside:not([data-tab='crop']) #panel-crop,
+[data-layout='short'] aside:not([data-tab='output']) :is(#panel-output, #command-section) {
+  display: none;
+}
+
+/* The tabs say it already. */
+[data-layout='short'] #settings h2 {
+  display: none;
+}
+
+[data-layout='short'] #settings section {
+  padding: 8px;
+}
+
+[data-layout='short'] aside:not([data-tab='output']) #settings section {
+  border: 0;
+}
+
+[data-layout='short'] #command-section {
+  padding: 4px 8px;
+}
+
+[data-layout='short'] #panel-trim {
+  display: grid;
+  gap: 6px;
+  padding: 8px;
+}
+
+[data-layout='short'] .part-tools {
+  flex-wrap: nowrap;
+}
+
+[data-layout='short'] #panel-trim > .part-tools button {
+  flex: 1 1 auto;
+  padding: 0 4px;
+  white-space: normal;
+}
+
+[data-layout='short'] .trim-fields {
+  display: grid;
+  gap: 6px;
+}
+
+[data-layout='short'] .pair label {
+  display: grid;
+  flex: 1;
+  /* Level fields, whatever their labels. */
+  grid-template-columns: max(38px, 2.8em) minmax(0, 1fr);
+  align-items: center;
+}
+
+[data-layout='short'] .pair input {
+  width: 100%;
+  margin: 0;
+}
+
+[data-layout='short'] .zoom {
+  margin: 0;
+}
+
+[data-layout='short'] .zoom button {
+  flex: 1;
+}
+
+[data-layout='short'] #sequence {
+  flex-wrap: wrap;
+  margin: 0;
+}
+
+[data-layout='short'] #part-list {
+  flex: 1 0 100%;
+  max-height: none;
+  overflow: visible;
+  margin: 0;
+  padding: 0;
+}
+
+/* Swipes that start on a part scroll the panel. The arrows change the order. */
+[data-layout='short'] #part-list button {
+  gap: 4px;
+  padding: 0 4px;
+  font-size: 13px;
+  touch-action: pan-y;
+}
+
+[data-layout='short'] #export-bar {
+  flex-shrink: 0;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px 8px;
+  padding: 6px 8px;
+}
+
+[data-layout='short'] #export-status:empty {
+  margin-bottom: -4px;
+}
+
+[data-layout='short'] #export-bar > :is(#export-status, #summary, #export-running) {
+  grid-column: 1 / -1;
+}
+
+[data-layout='short'] #export-running {
+  grid-template: auto / 1fr 1fr;
+  gap: 8px;
+}
+
+[data-layout='short'] #export-bar button {
+  min-height: max(42px, var(--tap));
+  padding: 0 4px;
+  line-height: 1.2;
+  white-space: normal;
+}
+
+/* Only the stage's padding lies outside a full crop, so the edges reach further in to make up for it. */
+@media (pointer: coarse) {
+  [data-layout='short'] #crop-box {
+    --edge-in: min(14px, 33.3%);
+  }
+}
+
+/* Too narrow a panel for four digits in a quarter of it. */
+@media (max-width: 840px) {
+  [data-layout='short'] .fields.four {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  [data-layout='short'] .row :is(.sides, .orient) {
+    grid-column: 1 / -1;
+  }
+}
+
+/* An on-screen keyboard leaves no room but for the field in use. */
+@media (max-height: 199px) {
+  [data-layout='short'] header {
+    overflow: hidden;
+  }
+
+  [data-layout='short'] aside {
+    overflow-y: auto;
+  }
+
+  [data-layout='short'] .scroller {
+    flex: none;
+    overflow: visible;
+  }
+}

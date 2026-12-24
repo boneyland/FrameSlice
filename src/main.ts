@@ -2,16 +2,21 @@ import './styles/base.css';
 import './styles/stage.css';
 import './styles/timeline.css';
 import './styles/settings.css';
+import './styles/layout.css';
+import './styles/landscape.css';
 
 import { ClipError, openClip, type Clip } from './media/clip';
 import { Editor, type SourceInfo } from './state/editor';
 import { loadPreferences, savePreferences } from './state/preferences';
 import { mountCommand } from './ui/command-panel';
-import { byId } from './ui/dom';
+import { byId, passFocus } from './ui/dom';
 import { mountExport } from './ui/export-panel';
 import { mountFilePicker } from './ui/file-picker';
 import { mountHistory } from './ui/history';
 import { mountInspector } from './ui/inspector';
+import { mountLayout } from './ui/layout';
+import { setLocked } from './ui/locked';
+import { mountNotices, notify } from './ui/notices';
 import { Player } from './ui/player';
 import { mountStage } from './ui/stage';
 import { mountSubtitles } from './ui/subtitles-panel';
@@ -25,6 +30,8 @@ let session = new AbortController();
 let loading = new AbortController();
 /** Puts more files on the track of the open video. */
 let addToSession = async (_files: File[]) => {};
+/** Shows a problem with the open video, at once or when nothing is being added any more. */
+let reportProblem = (_problem: string) => {};
 /** Pauses the open video. */
 let pauseSession = () => {};
 /** Whether the open video has edits that would be lost. */
@@ -37,18 +44,18 @@ async function open([file, ...rest]: File[]) {
   loading = opening;
   const { signal } = opening;
   const say = (text: string, tone: 'info' | 'error' = 'info') => {
-    const status = document.body.dataset.screen === 'editor' ? byId('open-status') : message;
-    status.dataset.tone = tone;
-    status.textContent = text;
+    if (document.body.dataset.screen === 'editor') return notify('open-status', text, tone);
+    message.dataset.tone = tone;
+    message.textContent = text;
   };
   say(`Opening ${file.name}…`);
   // The button to pause it is about to be locked.
   pauseSession();
-  setLocked(document.body.dataset.screen === 'editor');
+  setOpening(document.body.dataset.screen === 'editor');
 
   try {
     // The video that is open stays until this one turns out to work.
-    const { clip, video } = await load(file, signal).finally(() => loading === opening && setLocked(false));
+    const { clip, video } = await load(file, signal).finally(() => loading === opening && setOpening(false));
     if (hasUnsavedEdits() && !confirm('Open another video? Your edits to this one haven’t been exported and will be lost.')) {
       opening.abort();
       say('');
@@ -78,8 +85,10 @@ async function open([file, ...rest]: File[]) {
     mountSubtitles(clips, editor, signal);
     mountCommand(clips, editor, signal);
     mountExport(clips, editor, player, signal);
-    addToSession = (files) => add(files, clips, editor, player, signal);
-    await add(rest, clips, editor, player, signal, true);
+    const { add, report } = adder(clips, editor, player, signal);
+    addToSession = add;
+    reportProblem = report;
+    await add(rest, true);
   } catch (error) {
     if (signal.aborted) return;
     opening.abort();
@@ -94,50 +103,94 @@ function cancelOpening() {
   loading.abort();
   // The file that was opening mustn't unlock anything later on.
   loading = new AbortController();
-  setLocked(false);
-  byId('open-status').textContent = '';
+  setOpening(false);
+  notify('open-status', '');
 }
 
 /** Keeps the open video from being edited or exported while another is opening. */
-function setLocked(on: boolean) {
-  byId('cancel-open').hidden = !on;
-  for (const id of ['workspace', 'settings', 'export-bar', 'open-another', 'add-videos']) byId(id).inert = on;
+function setOpening(on: boolean) {
+  setLocked(on);
+  byId('export-bar').inert = on;
+  const cancel = byId('cancel-open');
+  if (!on) passFocus(cancel, 'open-another');
+  cancel.hidden = !on;
 }
 
-/** `opening` is for files opened together with the first, which don't count as an edit. */
-async function add(
-  files: File[],
-  clips: Map<SourceInfo, Clip>,
-  editor: Editor,
-  player: Player,
-  signal: AbortSignal,
-  opening = false,
-) {
-  const status = byId('add-status');
-  const added: SourceInfo[] = [];
-  const problems: string[] = [];
-  byId('open-status').textContent = '';
-  status.dataset.tone = 'info';
-  status.textContent = '';
-  for (const file of files) {
-    status.textContent = `Adding ${file.name}…`;
-    try {
-      const { clip, video } = await load(file, signal);
-      clips.set(clip.info, clip);
-      player.addVideo(clip.info, video);
-      added.push(clip.info);
-    } catch (error) {
+/**
+ * `add` puts files on the track. Files chosen while others are being added wait for those. `opening` is for files opened
+ * together with the first, which don't count as an edit. `report` shows a problem beside any from adding.
+ */
+function adder(clips: Map<SourceInfo, Clip>, editor: Editor, player: Player, signal: AbortSignal) {
+  /** Shown once nothing is waiting, as the next message would replace them. */
+  let problems: string[] = [];
+  let waiting = 0;
+  let last = Promise.resolve();
+  /** Gives up on the file being loaded, which may never finish by itself. */
+  let loadingFile: AbortController | null = null;
+  const cancel = byId('cancel-add');
+  const showCancel = (on: boolean) => {
+    if (!on) passFocus(cancel, 'add-videos', 'cancel-open', 'cancel');
+    cancel.hidden = !on;
+  };
+  const showProblems = () => notify('add-status', problems.join(' '), problems.length ? 'error' : 'info');
+  // An earlier video may have left it.
+  showCancel(false);
+  cancel.addEventListener('click', () => loadingFile?.abort(), { signal });
+
+  const addNow = async (files: File[], opening: boolean) => {
+    const added: SourceInfo[] = [];
+    for (const file of files) {
       if (signal.aborted) return;
-      console.error(error);
-      problems.push(`${file.name}: ${explain(error, file)}`);
+      notify('add-status', `Adding ${file.name}…`);
+      showCancel(true);
+      const current = new AbortController();
+      const endWithSession = () => current.abort(signal.reason);
+      signal.addEventListener('abort', endWithSession);
+      loadingFile = current;
+      try {
+        // From when it has loaded, only the session can abort this.
+        const { clip, video } = await load(file, current.signal).finally(() => (loadingFile = null));
+        clips.set(clip.info, clip);
+        player.addVideo(clip.info, video);
+        added.push(clip.info);
+      } catch (error) {
+        signal.removeEventListener('abort', endWithSession);
+        if (signal.aborted) return;
+        if (current.signal.aborted) continue;
+        console.error(error);
+        problems.push(`${file.name}: ${explain(error, file)}`);
+      }
     }
-  }
-  status.dataset.tone = problems.length ? 'error' : 'info';
-  status.textContent = problems.join(' ');
-  if (added.length === 0) return;
-  editor.addFiles(added, opening);
-  player.pause();
-  player.seek(editor.trim.start);
+    if (added.length === 0) return;
+    editor.addFiles(added, opening);
+    player.pause();
+    player.seek(editor.trim.start);
+  };
+
+  const add = (files: File[], opening = false): Promise<void> => {
+    notify('open-status', '');
+    if (waiting === 0) problems = [];
+    waiting++;
+    const turn = last
+      .then(() => addNow(files, opening))
+      .finally(() => {
+        waiting--;
+        if (waiting > 0 || signal.aborted) return;
+        showCancel(false);
+        showProblems();
+      });
+    last = turn.catch(() => {});
+    return turn;
+  };
+
+  const report = (problem: string) => {
+    // Those that were dismissed mustn't come back.
+    if (waiting === 0 && !byId('add-status').textContent) problems = [];
+    problems.push(problem);
+    if (waiting === 0) showProblems();
+  };
+
+  return { add, report };
 }
 
 const explain = (error: unknown, file: File) =>
@@ -145,7 +198,15 @@ const explain = (error: unknown, file: File) =>
 
 /** Opens a file and a player for it, until the signal aborts. */
 async function load(file: File, signal: AbortSignal): Promise<{ clip: Clip; video: HTMLVideoElement }> {
-  const clip = await openClip(file);
+  const opened = openClip(file);
+  const aborted = new Promise<never>((_, reject) => {
+    signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+  });
+  // Reading the file may never end either.
+  const clip = await Promise.race([opened, aborted]).catch((error) => {
+    opened.then((late) => late.dispose(), () => {});
+    throw error;
+  });
   try {
     signal.throwIfAborted();
     const video = await loadVideo(file, signal);
@@ -162,6 +223,8 @@ function loadVideo(file: File, signal: AbortSignal): Promise<HTMLVideoElement> {
   const video = document.createElement('video');
   video.playsInline = true;
   video.preload = 'auto';
+  // Firefox would let Tab stop on it, though it has no controls.
+  video.tabIndex = -1;
   byId('videos').append(video);
   const unload = () => {
     URL.revokeObjectURL(url);
@@ -194,15 +257,15 @@ function loadVideo(file: File, signal: AbortSignal): Promise<HTMLVideoElement> {
 /** For a video that opened, but then turned out to be damaged further on. */
 function reportBroken(file: File, video: HTMLVideoElement) {
   console.error(video.error);
-  const status = byId('add-status');
-  status.dataset.tone = 'error';
-  status.textContent = `Your browser couldn’t play the rest of ${file.name}, so its preview has stopped. The file may be damaged. Your edits are still here, and you can try exporting them.`;
+  reportProblem(
+    `Your browser couldn’t play the rest of ${file.name}, so its preview has stopped. The file may be damaged. Your edits are still here, and you can try exporting them.`,
+  );
 }
 
 /** The names of the files, and what the result starts out from. */
 function mountTitle(clips: ReadonlyMap<SourceInfo, Clip>, editor: Editor) {
-  byId('open-status').textContent = '';
-  byId('add-status').textContent = '';
+  notify('open-status', '');
+  notify('add-status', '');
   const { width, height } = editor.source;
   editor.subscribe(({ files }) => {
     const names = files.map((file) => clips.get(file)!.file.name);
@@ -215,7 +278,9 @@ function mountTitle(clips: ReadonlyMap<SourceInfo, Clip>, editor: Editor) {
   });
 }
 
+mountNotices();
 byId('cancel-open').addEventListener('click', cancelOpening);
+mountLayout();
 mountFilePicker(open, (files) => addToSession(files));
 
 // Only in builds, as it would get in the way of the development server.

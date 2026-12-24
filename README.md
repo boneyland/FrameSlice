@@ -14,6 +14,25 @@ npm run build    # type-check and build to dist/
 npm run preview  # serve the build locally
 ```
 
+`npm run test:browser` tries the interface in Chromium. Run `npx playwright install chromium` once before it, or point it at a Chromium you already have:
+
+```
+CHROMIUM=/path/to/chromium npm run test:browser
+```
+
+### On a phone
+
+Over USB, with [adb](https://developer.android.com/tools/adb) and USB debugging turned on:
+
+```
+npm run build && npm run preview -- --host 127.0.0.1
+adb reverse tcp:4173 tcp:4173   # in a second terminal
+```
+
+Then open `http://localhost:4173` on the phone. Browsers treat that address as secure, so their fast codecs can be used.
+
+Without a cable, run `npm run build && npm run preview -- --host` and open the "Network" address it prints, on the same Wi-Fi. That page isn't secure, so every export uses FFmpeg with one thread, and offline use isn't available. Anyone on the network can open it.
+
 ## Hosting
 
 `dist/` is a static site and can go on any host. Use HTTPS (or localhost), because browsers only expose their fast video codecs on secure pages.
@@ -57,7 +76,7 @@ The choice is made for each export, so a browser that gains WebCodecs starts usi
 
 Animated WebP always uses FFmpeg, because browsers have no encoder for it.
 
-The FFmpeg command shown in the app comes from the same code as the fallback (`src/core/ffmpeg-command.ts`), but with slower, higher-quality settings.
+The FFmpeg command shown in the app, folded away at the end of the settings, comes from the same code as the fallback (`src/core/ffmpeg-command.ts`), but with slower, higher-quality settings.
 
 ## Animated WebP
 
@@ -83,6 +102,8 @@ Closing or reloading the page, or opening another video, asks first if there are
 
 Type any shape up to 20:1 into **Custom ratio**, such as `21:9`, `4/5` or `2.35`. The crop box then keeps it, like the ratios on the buttons. Neither side goes below 16 px, so very small pictures can't hold the longest shapes. Clearing the field makes the box free again.
 
+While the box is resized or moved, a tag on the picture shows its size or position.
+
 ## Saving a frame
 
 **Save frame as PNG** saves the frame at the playhead with the crop, turns and flips applied, at the size the video would export at. It's taken from the browser's video player, not from an exported file, so it has no compression loss from exporting.
@@ -106,7 +127,7 @@ Type any shape up to 20:1 into **Custom ratio**, such as `21:9`, `4/5` or `2.35`
 
 ## Zooming the track
 
-Use the buttons above the track, the `+` and `-` keys, or Ctrl (Mac: Cmd) and the mouse wheel, to stretch the track for finer trims. The buttons and keys zoom in on the playhead, and the wheel on the pointer. Scroll sideways to look around. On touch screens, swipe the strip below the track, as swipes on the track itself move parts and the playhead. The view follows the playhead as it moves.
+Use the buttons above the track (on phones held sideways, in the **Trim** tab), the `+` and `-` keys, or Ctrl (Mac: Cmd) and the mouse wheel, to stretch the track for finer trims. The buttons and keys zoom in on the playhead, and the wheel on the pointer. Scroll sideways to look around. On touch screens, swipe the strip below the track, as swipes on the track itself move parts and the playhead. The view follows the playhead as it moves.
 
 ## Moving a part
 
@@ -114,7 +135,7 @@ Drag a part on the track to keep a different stretch of the same length. It move
 
 ## Joining and reordering
 
-Choose or drop several files to join them, or use **Add videos** once one is open. Dropping files on an open video adds them too. All the files lie end to end on the track. With more than one part, a **Play order** row appears below it: drag the parts there into the order you want.
+Choose or drop several files to join them, or use **Add videos** once one is open. Dropping files on an open video adds them too. All the files lie end to end on the track. With more than one part, a **Play order** row appears below it: drag the parts there into the order you want, or use the arrows beside it. On phones held sideways, it's in the **Trim** tab, where only the arrows move parts, as swipes scroll.
 
 - The first file opened sets the frame size. Other files are fitted inside it, with black bars if their shape differs. The crop, turns and size apply to everything.
 - Files without sound are silent in the result.
@@ -132,7 +153,9 @@ src/media/          Opening files, filmstrip stills, saving
 src/media/export/   Export engines and the choice between them
 src/ui/             One module per part of the screen
 src/styles/         One stylesheet per part of the screen
-tests/              Unit tests for core and state
+tests/              Unit tests, mostly for core and state
+tests/browser/      Tests of the interface in a browser
+docs/               Backlog, designs and plans
 ```
 
 The picture quality setting maps to a quality level in WebCodecs and to a CRF in FFmpeg. The same setting gives similar, not identical, results in each. It doesn't affect sound.
@@ -146,6 +169,8 @@ Edits are always applied in the same order: rotate, mirror, crop, resize. The cr
 Exports contain picture and sound only. **Find subtitles** reads the text subtitles inside the videos, with FFmpeg, and saves one track as an `.srt` file timed to match the cut. Tracks in the same language are combined across files. Most players load it by themselves when its name matches the video's.
 
 ## Limits
+
+These are by design or can't be helped. Known bugs are in the [backlog](docs/backlog.md).
 
 - Subtitles stored as pictures, as on DVDs and Blu-rays, can't be saved.
 - The preview uses the browser's video player, so the browser must be able to play the file.

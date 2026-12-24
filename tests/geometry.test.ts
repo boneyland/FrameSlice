@@ -13,6 +13,7 @@ import {
   type Orientation,
   type OrientationChange,
 } from '../src/core/geometry';
+import { ratioShape } from '../src/core/ratios';
 
 const bounds = { width: 1920, height: 1080 };
 const changes: OrientationChange[] = ['rotate-left', 'rotate-right', 'flip-horizontal', 'flip-vertical'];
@@ -92,4 +93,17 @@ it('fits one picture inside another, centred', () => {
   expect(fitInside({ width: 640, height: 480 }, { width: 1280, height: 720 })).toEqual({ x: 160, y: 0, width: 960, height: 720 });
   expect(fitInside({ width: 3840, height: 2160 }, { width: 1280, height: 720 })).toEqual({ x: 0, y: 0, width: 1280, height: 720 });
   expect(fitInside({ width: 333, height: 251 }, { width: 333, height: 251 })).toEqual({ x: 0, y: 0, width: 333, height: 251 });
+});
+
+describe('ratio outlines', () => {
+  const picture = { width: 1080, height: 1920 };
+  it('draws the shape with its longer side at the given length', () => {
+    expect(ratioShape('16:9', picture, 16)).toEqual({ width: 16, height: 9 });
+    expect(ratioShape('9:16', picture, 16)).toEqual({ width: 9, height: 16 });
+    expect(ratioShape('1:1', picture, 13)).toEqual({ width: 13, height: 13 });
+  });
+  it('takes the shape of the picture for the original, and a square for free', () => {
+    expect(ratioShape('original', picture, 16)).toEqual({ width: 9, height: 16 });
+    expect(ratioShape('free', picture, 13)).toEqual({ width: 13, height: 13 });
+  });
 });

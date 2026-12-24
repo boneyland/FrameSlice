@@ -5,6 +5,12 @@ export function byId<T extends HTMLElement = HTMLElement>(id: string): T {
   return element as T;
 }
 
+/** Before hiding an element: if it has the focus, passes that on to the first of the others that can take it. */
+export function passFocus(from: HTMLElement, ...ids: string[]) {
+  if (document.activeElement !== from) return;
+  ids.map((id) => byId(id)).find((element) => element.checkVisibility() && !element.closest('[inert]'))?.focus();
+}
+
 /** Sets an input's value unless the user is typing in it. */
 export function showValue(input: HTMLInputElement, value: string | number) {
   if (document.activeElement !== input) input.value = String(value);
@@ -28,7 +34,13 @@ export function onNumber(
   );
 }
 
-/** Tracks a drag from pointerdown to release, even when the pointer leaves the element. `end` runs on release. */
+/** What is being dragged. */
+const dragged = new WeakSet<HTMLElement>();
+
+/**
+ * Tracks a drag from pointerdown to release, even when the pointer leaves the element. `end` runs on release. Other
+ * fingers are ignored until then.
+ */
 export function onDrag(
   element: HTMLElement,
   signal: AbortSignal,
@@ -38,25 +50,32 @@ export function onDrag(
   element.addEventListener(
     'pointerdown',
     (down) => {
-      if (down.button !== 0) return;
+      if (down.button !== 0 || dragged.has(element)) return;
       const move = begin(down);
       if (!move) return;
       down.preventDefault();
       element.setPointerCapture(down.pointerId);
       const stop = new AbortController();
+      dragged.add(element);
+      stop.signal.addEventListener('abort', () => dragged.delete(element));
       if (end) stop.signal.addEventListener('abort', end);
-      element.addEventListener('pointermove', move, { signal: stop.signal });
+      const on = (type: 'pointermove' | 'pointerup' | 'pointercancel' | 'lostpointercapture', then: typeof move) =>
+        element.addEventListener(type, (event) => event.pointerId === down.pointerId && then(event), { signal: stop.signal });
+      on('pointermove', move);
       for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) {
-        element.addEventListener(type, () => stop.abort(), { signal: stop.signal });
+        on(type, () => stop.abort());
       }
     },
     { signal },
   );
 }
 
-/** Runs `end` when a key held on the element is released, or focus leaves before that. */
+/**
+ * Runs `end` when a key held on the element is released, or focus leaves before that. Not during a drag, which has an end
+ * of its own.
+ */
 export function onKeyRelease(element: HTMLElement, signal: AbortSignal, end: () => void) {
-  for (const type of ['keyup', 'blur']) element.addEventListener(type, end, { signal });
+  for (const type of ['keyup', 'blur']) element.addEventListener(type, () => dragged.has(element) || end(), { signal });
 }
 
 /** Fills the canvas with the still, cutting off whatever doesn't fit. */

@@ -1,38 +1,9 @@
-.toolbar {
-  display: grid;
-  /* Equal sides keep the view switch in the middle. */
-  grid-template-columns: 1fr auto 1fr;
-  gap: 12px;
-  padding: 12px 16px 0;
-}
-
-.history,
-.view-switch {
-  display: flex;
-  gap: 4px;
-}
-
-.history button {
-  display: grid;
-  place-items: center;
-  width: 40px;
-  padding: 0;
-}
-
-.history svg {
-  width: 20px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.7;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
 #stage {
+  --pad: 18px;
   position: relative;
   display: grid;
   place-items: center;
-  padding: 20px;
+  padding: var(--pad);
   min-height: 0;
   overflow: hidden;
 }
@@ -62,14 +33,17 @@
 
 #crop-shade {
   position: absolute;
-  box-shadow: 0 0 0 9999px rgb(10 11 12 / 0.68);
+  box-shadow: 0 0 0 9999px rgb(10 10 10 / 0.68);
 }
 
 #crop-box {
   position: absolute;
   cursor: move;
   touch-action: none;
-  border: 1px solid #fff;
+  border: 2px solid var(--keep);
+  box-shadow:
+    0 0 0 1px var(--dark-edge),
+    inset 0 0 0 1px var(--dark-edge);
   /* Thirds guides, shown while the box is in use. Dark edges keep them visible on white. */
   --guide: rgb(0 0 0 / 0.35) 1px, rgb(255 255 255 / 0.7) 0 2px, rgb(0 0 0 / 0.35) 0;
 }
@@ -82,46 +56,73 @@
     linear-gradient(var(--guide)) 0 66.67% / 100% 3px no-repeat;
 }
 
-/* Handles: a generous grab area with a small visible mark. */
+/*
+ * Handles: a generous area to grab around a small mark. They reach further out than in, and never over the middle
+ * third, which moves the box however small it is.
+ */
+#crop-box {
+  --edge-out: 10px;
+  --edge-in: min(10px, 33.3%);
+  --corner-out: 13px;
+  --corner-in: min(13px, 33.3%);
+  /* Handles are placed from inside the border. */
+  --border: 2px;
+}
+
+@media (pointer: coarse) {
+  #crop-box {
+    --edge-out: 34px;
+    --edge-in: min(10px, 33.3%);
+    --corner-out: 22px;
+    --corner-in: min(22px, 33.3%);
+  }
+}
+
 #crop-box i {
   position: absolute;
-  display: grid;
-  place-items: center;
 }
 
 #crop-box i::after {
   content: '';
-  background: var(--accent);
+  position: absolute;
+  /* On a small box the marks cover the middle. */
+  pointer-events: none;
+  background: var(--keep);
+  box-shadow: 0 0 0 1px var(--dark-edge);
   border-radius: 2px;
 }
 
 #crop-box i:is([data-handle='n'], [data-handle='s']) {
-  left: 12px;
-  right: 12px;
-  height: 20px;
+  left: var(--corner-in);
+  right: var(--corner-in);
+  height: calc(var(--edge-out) + var(--edge-in));
   cursor: ns-resize;
 }
 
 #crop-box i:is([data-handle='e'], [data-handle='w']) {
-  top: 12px;
-  bottom: 12px;
-  width: 20px;
+  top: var(--corner-in);
+  bottom: var(--corner-in);
+  width: calc(var(--edge-out) + var(--edge-in));
   cursor: ew-resize;
 }
 
 #crop-box i:is([data-handle='n'], [data-handle='s'])::after {
+  left: 50%;
+  translate: -50%;
   width: min(28px, 60%);
   height: 4px;
 }
 
 #crop-box i:is([data-handle='e'], [data-handle='w'])::after {
+  top: 50%;
+  translate: 0 -50%;
   width: 4px;
   height: min(28px, 60%);
 }
 
 #crop-box i:is([data-handle='nw'], [data-handle='ne'], [data-handle='sw'], [data-handle='se']) {
-  width: 26px;
-  height: 26px;
+  width: calc(var(--corner-out) + var(--corner-in));
+  height: calc(var(--corner-out) + var(--corner-in));
 }
 
 #crop-box i:is([data-handle='nw'], [data-handle='ne'], [data-handle='sw'], [data-handle='se'])::after {
@@ -137,21 +138,39 @@
   cursor: nesw-resize;
 }
 
-#crop-box i[data-handle='n'] { top: -10px; }
-#crop-box i[data-handle='s'] { bottom: -10px; }
-#crop-box i[data-handle='w'] { left: -10px; }
-#crop-box i[data-handle='e'] { right: -10px; }
-#crop-box i[data-handle^='n']:not([data-handle='n']) { top: -13px; }
-#crop-box i[data-handle^='s']:not([data-handle='s']) { bottom: -13px; }
-#crop-box i:is([data-handle='nw'], [data-handle='sw']) { left: -13px; }
-#crop-box i:is([data-handle='ne'], [data-handle='se']) { right: -13px; }
+/* The marks are centred on the border. */
+#crop-box i[data-handle='n'] { top: calc(-1 * var(--border) - var(--edge-out)); }
+#crop-box i[data-handle='s'] { bottom: calc(-1 * var(--border) - var(--edge-out)); }
+#crop-box i[data-handle='w'] { left: calc(-1 * var(--border) - var(--edge-out)); }
+#crop-box i[data-handle='e'] { right: calc(-1 * var(--border) - var(--edge-out)); }
+#crop-box i[data-handle='n']::after { top: calc(var(--edge-out) - 1px); }
+#crop-box i[data-handle='s']::after { bottom: calc(var(--edge-out) - 1px); }
+#crop-box i[data-handle='w']::after { left: calc(var(--edge-out) - 1px); }
+#crop-box i[data-handle='e']::after { right: calc(var(--edge-out) - 1px); }
+#crop-box i:is([data-handle='nw'], [data-handle='ne']) { top: calc(-1 * var(--border) - var(--corner-out)); }
+#crop-box i:is([data-handle='sw'], [data-handle='se']) { bottom: calc(-1 * var(--border) - var(--corner-out)); }
+#crop-box i:is([data-handle='nw'], [data-handle='sw']) { left: calc(-1 * var(--border) - var(--corner-out)); }
+#crop-box i:is([data-handle='ne'], [data-handle='se']) { right: calc(-1 * var(--border) - var(--corner-out)); }
+#crop-box i:is([data-handle='nw'], [data-handle='ne'])::after { top: calc(var(--corner-out) - 5px); }
+#crop-box i:is([data-handle='sw'], [data-handle='se'])::after { bottom: calc(var(--corner-out) - 5px); }
+#crop-box i:is([data-handle='nw'], [data-handle='sw'])::after { left: calc(var(--corner-out) - 5px); }
+#crop-box i:is([data-handle='ne'], [data-handle='se'])::after { right: calc(var(--corner-out) - 5px); }
+
+#crop-tag {
+  position: absolute;
+  padding: 2px 8px;
+  border-radius: var(--radius);
+  background: rgb(20 20 20 / 0.88);
+  white-space: nowrap;
+  pointer-events: none;
+}
 
 #result {
   position: absolute;
-  inset: 20px;
+  inset: var(--pad);
   margin: auto;
-  max-width: calc(100% - 40px);
-  max-height: calc(100% - 40px);
+  max-width: calc(100% - 2 * var(--pad));
+  max-height: calc(100% - 2 * var(--pad));
 }
 
 #stage[data-view='edit'] #result {

@@ -25,6 +25,14 @@ export function ratioValue(key: RatioKey, picture: Size): number | null {
   return w / h;
 }
 
+/** The size of an outline of the shape, whose longer side is `longest`. Free has no shape, so it gets a square. */
+export function ratioShape(key: RatioKey, picture: Size, longest: number): Size {
+  const sides = key === 'original' ? [picture.width, picture.height] : key === 'free' ? [1, 1] : key.split(':').map(Number);
+  const [width, height] = sides as [number, number];
+  const longer = Math.max(width, height);
+  return { width: (width * longest) / longer, height: (height * longest) / longer };
+}
+
 export function rotateRatio(key: RatioKey): RatioKey {
   if (!key.includes(':')) return key;
   return key.split(':').reverse().join(':') as RatioKey;

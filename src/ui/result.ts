@@ -6,10 +6,20 @@ import type { Player } from './player';
 
 const MAX_PREVIEW_SIDE = 1280;
 
+/** The edits that show in a single frame. */
+export type Look = Pick<Editor, 'source' | 'picture' | 'output'> & Pick<Editor['state'], 'crop' | 'orientation'>;
+
+export const lookOf = ({ source, picture, output, state: { crop, orientation } }: Editor): Look => ({
+  source,
+  picture,
+  output,
+  crop,
+  orientation,
+});
+
 /** Draws the frame being shown as it will be exported, onto a canvas set to the given size. */
-function drawResult(canvas: HTMLCanvasElement, context: CanvasRenderingContext2D, editor: Editor, player: Player, size: Size) {
-  const { crop, orientation } = editor.state;
-  const { source, picture } = editor;
+function drawResult(canvas: HTMLCanvasElement, context: CanvasRenderingContext2D, look: Look, player: Player, size: Size) {
+  const { source, picture, crop, orientation } = look;
   canvas.width = size.width;
   canvas.height = size.height;
 
@@ -30,8 +40,8 @@ function drawResult(canvas: HTMLCanvasElement, context: CanvasRenderingContext2D
 
 const unreadable = () => new Error('the video can’t be read.');
 
-/** The frame being shown, as a PNG with every edit applied, at the full size of the export. */
-export async function captureFrame(editor: Editor, player: Player, signal: AbortSignal): Promise<Blob> {
+/** The frame being shown, as a PNG with the given edits applied, at the full size of the export. */
+export async function captureFrame(look: Look, player: Player, signal: AbortSignal): Promise<Blob> {
   // Drawn before any wait when possible, so a playing video can't move on first.
   while (player.video.seeking || player.video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) {
     // Once it has failed, there may be no more events to wait for.
@@ -41,7 +51,7 @@ export async function captureFrame(editor: Editor, player: Player, signal: Abort
   const canvas = document.createElement('canvas');
   const context = canvas.getContext('2d', { alpha: false });
   if (!context) throw new Error('the browser is out of memory.');
-  drawResult(canvas, context, editor, player, editor.output);
+  drawResult(canvas, context, look, player, look.output);
   const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'));
   // Frees the pixels at once: a large frame takes hundreds of megabytes.
   canvas.width = canvas.height = 0;
@@ -75,7 +85,7 @@ export function mountResult(editor: Editor, player: Player) {
   const draw = () => {
     const { output } = editor;
     const shrink = Math.min(1, MAX_PREVIEW_SIDE / Math.max(output.width, output.height));
-    drawResult(canvas, context, editor, player, {
+    drawResult(canvas, context, lookOf(editor), player, {
       width: Math.max(1, Math.round(output.width * shrink)),
       height: Math.max(1, Math.round(output.height * shrink)),
     });

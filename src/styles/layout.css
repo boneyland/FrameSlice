@@ -1,0 +1,335 @@
+#editor-screen {
+  height: 100%;
+  display: grid;
+  grid-template: auto auto minmax(0, 1fr) / minmax(0, 1fr) 300px;
+}
+
+/* Equal sides keep the view switch in the middle. Only the file name gives way. */
+header {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 16px;
+  min-height: 48px;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--line);
+}
+
+@media (max-width: 1000px) {
+  header {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+  }
+}
+
+.file {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.file strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+#file-info {
+  flex-shrink: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--muted);
+}
+
+#edit-tools,
+.history,
+.open-buttons {
+  display: flex;
+  gap: 4px;
+}
+
+#edit-tools {
+  gap: 12px;
+}
+
+.open-buttons {
+  justify-content: end;
+}
+
+.history button {
+  display: grid;
+  place-items: center;
+  width: max(40px, var(--tap));
+  padding: 0;
+}
+
+.history svg {
+  width: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+:is(.history, .open-buttons) button {
+  background: none;
+}
+
+.segmented {
+  display: flex;
+}
+
+.segmented button:first-child {
+  border-radius: var(--radius) 0 0 var(--radius);
+}
+
+.segmented button:last-child {
+  border-radius: 0 var(--radius) var(--radius) 0;
+}
+
+/* Collapses when empty, but stays rendered, or screen readers might miss its first message. */
+#notices {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  padding: 0 16px;
+  background: var(--panel);
+}
+
+#notices:has([role='status']:not(:empty)) {
+  padding-block: 7px;
+  border-bottom: 1px solid var(--line);
+}
+
+#notices [role='status'] {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+#notices [role='status']:not(:empty) {
+  margin-right: 12px;
+}
+
+#notices button {
+  flex-shrink: 0;
+}
+
+/* Two messages get a row each, with room for a button beside them. */
+#notices:has(#open-status:not(:empty)):has(#add-status:not(:empty)) {
+  flex-wrap: wrap;
+  row-gap: 4px;
+}
+
+#notices:has(#open-status:not(:empty)):has(#add-status:not(:empty)) [role='status'] {
+  flex: 1 1 calc(100% - 160px);
+}
+
+/* Dismiss goes beside the error it's for, as Cancel adding takes the place beside the other. */
+#notices:has(#open-status[data-tone='error']:not(:empty)):has(#cancel-add:not([hidden])) :is(#open-status, #dismiss-notice) {
+  order: -1;
+}
+
+#workspace {
+  display: grid;
+  grid-template: minmax(0, 1fr) auto / minmax(0, 1fr);
+  min-width: 0;
+}
+
+/* Only the short layout has tabs, in landscape.css. */
+#panel-tabs {
+  display: none;
+}
+
+#panel-trim,
+#panel-crop,
+#panel-output {
+  display: contents;
+}
+
+/* Locked, while exporting or opening another file. The picture and the track stay at full strength. */
+#edit-tools[inert] > *,
+.open-buttons:has([inert]),
+#settings[inert],
+#workspace[inert] :is(.transport, #sequence),
+#export-bar[inert] {
+  opacity: 0.5;
+}
+
+#workspace[inert] :is(#crop-box i, .trim-handle) {
+  display: none;
+}
+
+/* Closes the kept range where the handles were. */
+#workspace[inert] .kept.selected {
+  border-width: 4px;
+}
+
+/* Narrow: one column that scrolls, with the picture kept at the top and Export at the bottom. */
+
+body[data-layout='narrow'][data-screen='editor'] {
+  height: auto;
+}
+
+/* Not a grid, whose rows would keep the stage and the export bar from sticking beyond themselves. */
+[data-layout='narrow'] #editor-screen {
+  --stage: 36dvh;
+  display: flex;
+  flex-direction: column;
+  height: auto;
+  min-height: 100dvh;
+}
+
+[data-layout='narrow'] :is(#workspace, aside) {
+  display: contents;
+}
+
+/* Two rows: the file with undo and redo, then the rest. */
+[data-layout='narrow'] header {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 6px 16px;
+}
+
+[data-layout='narrow'] #edit-tools {
+  display: contents;
+}
+
+[data-layout='narrow'] .file {
+  flex: 1;
+  /* All but the room for undo and redo. */
+  min-width: calc(100% - 96px);
+  flex-direction: column;
+  gap: 0;
+}
+
+[data-layout='narrow'] .file > * {
+  max-width: 100%;
+}
+
+[data-layout='narrow'] #file-info {
+  white-space: normal;
+}
+
+/* Their text lines up with the edge, as they have no fill. */
+[data-layout='narrow'] .open-buttons {
+  gap: 0;
+  margin: 0 -8px 0 auto;
+}
+
+[data-layout='narrow'] :is(.view-switch, .open-buttons) button {
+  min-width: var(--tap);
+  padding: 0 8px;
+}
+
+[data-layout='narrow'] #stage {
+  --pad: 16px;
+  flex-shrink: 0;
+  height: var(--stage);
+  background: var(--ground);
+}
+
+/* In lower windows it would leave no room for anything else. */
+@media (min-height: 500px) {
+  [data-layout='narrow'] #stage {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+  }
+
+  /* Keeps what gets the focus from ending up behind the stage. */
+  :root:has([data-layout='narrow'][data-screen='editor']) {
+    scroll-padding-top: calc(36dvh + 8px);
+  }
+}
+
+:root:has([data-layout='narrow'][data-screen='editor']) {
+  scroll-padding-bottom: calc(var(--export-bar, 0px) + 8px);
+}
+
+/* Equal columns, until long times need a row each. */
+[data-layout='narrow'] .trim-fields {
+  flex: 1 0 100%;
+}
+
+[data-layout='narrow'] .pair {
+  flex: 1 1 0;
+  min-width: min-content;
+}
+
+[data-layout='narrow'] .pair label {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 4px;
+}
+
+[data-layout='narrow'] .pair input {
+  flex: 1;
+  width: 0;
+  min-width: calc((var(--time) - 1) * 1ch + 10px);
+  margin: 0;
+  padding: 0 4px;
+}
+
+/* Leaves room for the zoom buttons on the same row. */
+[data-layout='narrow'] .part-tools {
+  gap: 2px;
+}
+
+[data-layout='narrow'] .part-tools button:not(.icon) {
+  padding: 0 4px;
+}
+
+[data-layout='narrow'] .zoom {
+  gap: 0;
+}
+
+/* All rows show, and the page scrolls: swipes on the parts would change their order. */
+[data-layout='narrow'] #sequence {
+  flex-wrap: wrap;
+}
+
+[data-layout='narrow'] #part-list {
+  flex: 1 0 100%;
+  max-height: none;
+}
+
+[data-layout='narrow'] .scroller {
+  flex: 1 0 auto;
+  overflow: visible;
+  border-top: 1px solid var(--line);
+  background: var(--panel);
+}
+
+[data-layout='narrow'] #export-bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  grid-template-columns: 1fr 1fr;
+  background: var(--panel);
+}
+
+[data-layout='narrow'] #export-bar > :is(#export-status, #summary, #export-running) {
+  grid-column: 1 / -1;
+}
+
+[data-layout='narrow'] #export-running {
+  grid-template: auto / 1fr 1fr;
+}
+
+[data-layout='narrow'] #export-bar button {
+  min-height: max(42px, var(--tap));
+  padding: 0 8px;
+}
+
+/* Swiping on the parts would move them, so it leaves a strip to swipe on. */
+@media (any-pointer: coarse) {
+  [data-layout='wide'] #part-list {
+    padding-right: 48px;
+  }
+}

@@ -1,11 +1,14 @@
 import type { Container, Quality } from '../core/ffmpeg-command';
 import { holdsRatio, ratioSize, type OrientationChange, type Rect } from '../core/geometry';
-import { isCustomRatio, MAX_RATIO, parseRatio, ratioValue, RATIOS, type RatioKey } from '../core/ratios';
+import { isCustomRatio, MAX_RATIO, parseRatio, ratioShape, ratioValue, RATIOS, type RatioKey } from '../core/ratios';
 import { toEven, type Resize } from '../core/resize';
 import { MAX_FRAME_RATE, type Editor } from '../state/editor';
 import { byId, onNumber, showValue } from './dom';
 
 const FRAME_RATES = [60, 50, 30, 25, 24, 15, 12];
+
+/** The longer side, in pixels, of the outlines on the ratio buttons. */
+const OUTLINE = 13;
 
 const ratioLabels: Partial<Record<RatioKey, string>> = { free: 'Free', original: 'Original' };
 
@@ -26,9 +29,13 @@ function mountCropFields(editor: Editor, signal: AbortSignal) {
   const buttons = RATIOS.map((key) => {
     const button = document.createElement('button');
     button.type = 'button';
-    button.textContent = ratioLabels[key] ?? key;
+    const outline = document.createElement('span');
+    outline.className = 'outline';
+    outline.dataset.ratio = key;
+    outline.setAttribute('aria-hidden', 'true');
+    button.append(outline, ratioLabels[key] ?? key);
     button.addEventListener('click', () => editor.setRatio(key), { signal });
-    return { key, button };
+    return { key, button, outline };
   });
   ratios.replaceChildren(...buttons.map(({ button }) => button));
 
@@ -78,7 +85,11 @@ function mountCropFields(editor: Editor, signal: AbortSignal) {
 
   editor.subscribe(({ crop, ratio }) => {
     customNote.hidden = true;
-    for (const { key, button } of buttons) button.setAttribute('aria-pressed', String(key === ratio));
+    for (const { key, button, outline } of buttons) {
+      button.setAttribute('aria-pressed', String(key === ratio));
+      const { width, height } = ratioShape(key, editor.picture, OUTLINE);
+      Object.assign(outline.style, { width: `${width}px`, height: `${height}px` });
+    }
     showValue(custom, customText());
     custom.toggleAttribute('data-active', isCustomRatio(ratio));
     for (const { side, input } of fields) showValue(input, crop[side]);
@@ -165,7 +176,7 @@ function mountFrameRate(editor: Editor, signal: AbortSignal) {
 
   editor.subscribe(({ files, frameRate, autoRate }) => {
     const rates = new Set(files.map((file) => Number(file.frameRate.toFixed(2))));
-    original.textContent = rates.size > 1 ? 'Keep originals' : `Keep original (${[...rates][0]} fps)`;
+    original.textContent = rates.size > 1 ? 'Originals' : `Original (${[...rates][0]} fps)`;
     if (frameRate === null || autoRate) custom = false;
     // Undo can bring back a rate that isn't in the list.
     else if (!FRAME_RATES.includes(frameRate)) custom = true;

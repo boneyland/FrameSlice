@@ -1,0 +1,13 @@
+import { expect, it } from 'vitest';
+import { cropTag, resultSummary } from '../src/core/labels';
+
+it('sums up the result', () => {
+  expect(resultSummary({ width: 720, height: 720 }, 24)).toBe('720 × 720, 0:24.00');
+  expect(resultSummary({ width: 1920, height: 1080 }, 3723.45)).toBe('1920 × 1080, 1:02:03.45');
+});
+
+it('describes the crop while it changes', () => {
+  const crop = { x: 280, y: 0, width: 720, height: 540 };
+  expect(cropTag(crop, 'resize')).toBe('720 × 540');
+  expect(cropTag(crop, 'move')).toBe('280, 0');
+});

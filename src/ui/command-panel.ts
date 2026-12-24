@@ -21,7 +21,7 @@ export function mountCommand(clips: ReadonlyMap<SourceInfo, Clip>, editor: Edito
   button.addEventListener(
     'click',
     async () => {
-      const copied = await copy(field);
+      const copied = await copy(field, button);
       button.textContent = copied ? 'Copied' : 'Press Ctrl+C';
       clearTimeout(timer);
       timer = setTimeout(() => (button.textContent = 'Copy'), 2000);
@@ -30,13 +30,22 @@ export function mountCommand(clips: ReadonlyMap<SourceInfo, Clip>, editor: Edito
   );
 }
 
-async function copy(field: HTMLTextAreaElement): Promise<boolean> {
+async function copy(field: HTMLTextAreaElement, button: HTMLElement): Promise<boolean> {
   try {
     await navigator.clipboard.writeText(field.value);
     return true;
   } catch {
-    // The clipboard API is missing on plain http pages and can be blocked elsewhere.
+    // The clipboard API is missing on plain http pages and can be blocked elsewhere. Only text on show can be selected.
+    const details = byId<HTMLDetailsElement>('command-details');
+    const wasOpen = details.open;
+    details.open = true;
     field.select();
-    return document.execCommand('copy');
+    const copied = document.execCommand('copy');
+    // Otherwise it stays, to be copied by hand.
+    if (copied && !wasOpen) {
+      button.focus();
+      details.open = false;
+    }
+    return copied;
   }
 }

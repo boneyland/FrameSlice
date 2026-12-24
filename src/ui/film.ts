@@ -7,6 +7,8 @@ import { STILLS } from './sequence';
 import type { TrackView } from './zoom';
 
 const STILL_HEIGHT = 96;
+/** Of the track on screen, in pixels. Matches timeline.css. */
+const TRACK_HEIGHT = 64;
 /** Width in pixels of each still when zoomed in. */
 const TILE_WIDTH = 100;
 /** How long the view must rest, in milliseconds, before frames are read for it. */
@@ -54,7 +56,13 @@ export function mountFilm(
     element.className = 'strip';
     // Shares below 1 in total wouldn't fill the track.
     element.style.flexGrow = String(file.duration * 1000);
-    element.dataset.name = clip.file.name;
+    // In a layer of its own, so that it takes no room from the stills.
+    const layer = document.createElement('div');
+    layer.className = 'name';
+    const name = document.createElement('span');
+    name.textContent = clip.file.name;
+    layer.append(name);
+    element.append(layer);
     const made: Strip = { element, stills: [], tiles: new Map() };
     strips.set(file, made);
     stills.set(file, made.stills);
@@ -85,7 +93,7 @@ export function mountFilm(
       if (tiles.has(key)) continue;
       const canvas = document.createElement('canvas');
       canvas.className = 'tile';
-      canvas.width = Math.round((TILE_WIDTH * STILL_HEIGHT) / 56);
+      canvas.width = Math.round((TILE_WIDTH * STILL_HEIGHT) / TRACK_HEIGHT);
       canvas.height = STILL_HEIGHT;
       canvas.style.left = `${(tile.index / tile.count) * 100}%`;
       canvas.style.width = `${100 / tile.count}%`;

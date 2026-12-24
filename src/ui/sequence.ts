@@ -1,5 +1,6 @@
 import { fileOf } from '../core/parts';
 import { formatTime } from '../core/time';
+import type { Clip } from '../media/clip';
 import type { Editor, SourceInfo } from '../state/editor';
 import { byId, cover, onDrag } from './dom';
 import type { Player } from './player';
@@ -13,6 +14,7 @@ const THUMB = { width: 64, height: 36 };
  * when more stills are ready.
  */
 export function mountSequence(
+  clips: ReadonlyMap<SourceInfo, Clip>,
   editor: Editor,
   player: Player,
   stills: ReadonlyMap<SourceInfo, HTMLCanvasElement[]>,
@@ -35,15 +37,21 @@ export function mountSequence(
     button.type = 'button';
     const thumb = document.createElement('canvas');
     Object.assign(thumb, THUMB);
-    const label = document.createElement('span');
-    label.className = 'number';
-    button.append(thumb, label);
+    const place = document.createElement('span');
+    place.className = 'place number';
+    const length = document.createElement('span');
+    length.className = 'time number';
+    button.append(thumb, place, length);
 
+    // Whether the press is a touch that may become a swipe, which only selects.
+    let tapped = false;
     // Parts change places beneath the pointer, while the buttons themselves stay put.
     onDrag(
       button,
       signal,
-      () => {
+      ({ pointerType }) => {
+        tapped = pointerType === 'touch' && document.body.dataset.layout === 'short';
+        if (tapped) return null;
         button.focus();
         select(index);
         editor.beginStep();
@@ -60,8 +68,8 @@ export function mountSequence(
         (list.children[editor.state.selected] as HTMLElement | undefined)?.focus();
       },
     );
-    // Pointers have already selected it on the way down; this is for the keyboard.
-    button.addEventListener('click', (event) => event.detail === 0 && select(index), { signal });
+    // Other presses have already selected it on the way down; this is for taps and the keyboard.
+    button.addEventListener('click', (event) => (tapped || event.detail === 0) && select(index), { signal });
     return button;
   };
 
@@ -74,16 +82,25 @@ export function mountSequence(
     // Only rebuilt when the count changes, so a focused button keeps its focus.
     if (list.childElementCount !== parts.length) list.replaceChildren(...parts.map((_, i) => makeItem(i)));
 
-    parts.forEach((part, i) => {
-      const button = list.children[i]!;
-      const [thumb, label] = button.children as unknown as [HTMLCanvasElement, HTMLElement];
-      const length = formatTime(part.end - part.start);
-      label.textContent = `${i + 1} · ${length}`;
-      button.setAttribute('aria-label', `Part ${i + 1}, ${length} long`);
-      button.setAttribute('aria-pressed', String(i === selected));
+    // Room for the widest of each, so that every button stays the same width whatever the order.
+    const lengths = parts.map(({ start, end }) => formatTime(end - start));
+    list.style.setProperty('--digits', String(String(parts.length).length));
+    list.style.setProperty('--time', String(Math.max(...lengths.map((length) => length.length))));
 
+    parts.forEach((part, i) => {
+      const button = list.children[i] as HTMLElement;
+      const [thumb, place, time] = button.children as unknown as [HTMLCanvasElement, HTMLElement, HTMLElement];
+      const length = lengths[i]!;
       const index = fileOf(spans, part);
       const file = files[index]!;
+      const name = files.length > 1 ? clips.get(file)!.file.name : null;
+      place.textContent = String(i + 1);
+      time.textContent = length;
+      button.setAttribute('aria-label', `Part ${i + 1}, ${length} long${name === null ? '' : `, from ${name}`}`);
+      button.setAttribute('aria-pressed', String(i === selected));
+      if (name === null) button.removeAttribute('title');
+      else button.title = name;
+
       const ready = stills.get(file) ?? [];
       const middle = ((part.start + part.end) / 2 - spans[index]!.start) / file.duration;
       const still = ready[Math.min(Math.floor(middle * STILLS), ready.length - 1)];

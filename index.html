@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="dark" />
     <title>Video Cropper</title>
-    <meta name="theme-color" content="#121315" />
+    <meta name="theme-color" content="#141414" />
     <link rel="icon" href="./icon.svg" />
     <link rel="manifest" href="./manifest.webmanifest" />
     <script type="module" src="/src/main.ts"></script>
@@ -14,10 +14,16 @@
     <input id="file" type="file" accept="video/*,.mkv" multiple hidden />
 
     <main id="start-screen">
-      <h1>Crop and trim a video</h1>
-      <p>Drop a file here, or several to join them. They’re edited in your browser and never uploaded.</p>
-      <button id="open" class="primary" type="button">Choose a video</button>
-      <p id="message" role="status"></p>
+      <div id="drop-frame">
+        <h1>Crop and trim a video</h1>
+        <p>
+          <span class="with-mouse">Drop one here, or several to join them.</span>
+          <span class="with-touch">Choose one, or several to join them.</span>
+          They’re edited in your browser and never uploaded.
+        </p>
+        <button id="open" class="primary" type="button">Choose a video</button>
+        <p id="message" role="status"></p>
+      </div>
     </main>
 
     <div id="editor-screen">
@@ -25,18 +31,8 @@
         <div class="file">
           <strong id="file-name"></strong>
           <span id="file-info"></span>
-          <span id="open-status" role="status"></span>
-          <span id="add-status" role="status"></span>
         </div>
-        <div class="open-buttons">
-          <button id="cancel-open" type="button" hidden>Cancel opening</button>
-          <button id="add-videos" type="button" title="Join more videos onto the end">Add videos</button>
-          <button id="open-another" type="button">Open another</button>
-        </div>
-      </header>
-
-      <main id="workspace">
-        <div class="toolbar">
+        <div id="edit-tools">
           <div class="history" role="group" aria-label="History">
             <button id="undo" type="button" aria-label="Undo" title="Undo (Ctrl+Z)" disabled>
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4 3 9l5 5M3 9h11.5a5.5 5.5 0 0 1 0 11H8" /></svg>
@@ -47,10 +43,24 @@
           </div>
           <div class="segmented view-switch" role="group" aria-label="View">
             <button id="view-edit" type="button">Edit</button>
-            <button id="view-result" type="button">Preview result</button>
+            <button id="view-result" type="button">Preview</button>
           </div>
         </div>
+        <div class="open-buttons">
+          <button id="add-videos" type="button" title="Join more videos onto the end">Add videos</button>
+          <button id="open-another" type="button">Open another</button>
+        </div>
+      </header>
 
+      <div id="notices">
+        <span id="open-status" role="status"></span>
+        <button id="cancel-open" type="button" hidden>Cancel opening</button>
+        <span id="add-status" role="status"></span>
+        <button id="cancel-add" type="button" hidden>Cancel adding</button>
+        <button id="dismiss-notice" type="button" hidden>Dismiss</button>
+      </div>
+
+      <main id="workspace">
         <div id="stage" data-view="edit">
           <div id="frame">
             <div class="clip">
@@ -61,49 +71,58 @@
               <i data-handle="n"></i><i data-handle="s"></i><i data-handle="e"></i><i data-handle="w"></i>
               <i data-handle="nw"></i><i data-handle="ne"></i><i data-handle="sw"></i><i data-handle="se"></i>
             </div>
+            <span id="crop-tag" class="number" aria-hidden="true" hidden></span>
           </div>
           <canvas id="result" aria-label="Preview of the finished video"></canvas>
         </div>
 
         <section id="timeline" aria-label="Trim">
           <div class="transport">
-            <button id="play" type="button" aria-label="Play">
-              <svg class="icon-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l12-7.5z" fill="currentColor" /></svg>
-              <svg class="icon-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" fill="currentColor" /></svg>
-            </button>
-            <span id="clock" class="number">0:00.00</span>
-            <select id="speed" class="number" aria-label="Preview speed" title="Preview speed. Doesn’t change the export.">
-              <option value="0.25">0.25×</option>
-              <option value="0.5">0.5×</option>
-              <option value="0.75">0.75×</option>
-              <option value="1" selected>1×</option>
-              <option value="1.5">1.5×</option>
-              <option value="2">2×</option>
-              <option value="4">4×</option>
-            </select>
-            <div class="trim-fields">
-              <label>Start <input id="trim-start-time" class="number" type="text" autocomplete="off" /></label>
-              <button id="mark-start" class="icon" type="button" aria-label="Set start" title="Set start to the playhead (I)">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4H5v16h5" /><path d="M19 7.5v9L12 12z" fill="currentColor" /></svg>
+            <div class="playback">
+              <button id="play" type="button" aria-label="Play">
+                <svg class="icon-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l12-7.5z" fill="currentColor" /></svg>
+                <svg class="icon-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" fill="currentColor" /></svg>
               </button>
-              <label>End <input id="trim-end-time" class="number" type="text" autocomplete="off" /></label>
-              <button id="mark-end" class="icon" type="button" aria-label="Set end" title="Set end to the playhead (O)">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h5v16h-5" /><path d="M5 7.5v9l7-4.5z" fill="currentColor" /></svg>
-              </button>
+              <span id="clock" class="number">0:00.00</span>
             </div>
-            <div class="part-tools">
-              <button id="split" class="icon" type="button" aria-label="Split" title="Split at the playhead (S)">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="6" r="3" /><circle cx="6" cy="18" r="3" /><path d="M20 4 8.1 15.9M14.5 14.5 20 20M8.1 8.1 12 12" /></svg>
-              </button>
-              <button id="add-part" type="button" title="Keep another part, starting at the playhead (A)">Add part</button>
-              <button id="remove-part" type="button" title="Remove the selected part (Delete)">Remove part</button>
+            <div id="trim-tools">
+              <select id="speed" class="number" aria-label="Preview speed" title="Preview speed. Doesn’t change the export.">
+                <option value="0.25">0.25×</option>
+                <option value="0.5">0.5×</option>
+                <option value="0.75">0.75×</option>
+                <option value="1" selected>1×</option>
+                <option value="1.5">1.5×</option>
+                <option value="2">2×</option>
+                <option value="4">4×</option>
+              </select>
+              <div class="trim-fields">
+                <div class="pair">
+                  <label>Start <input id="trim-start-time" class="number" type="text" autocomplete="off" /></label>
+                  <button id="mark-start" class="icon" type="button" aria-label="Set start" title="Set start to the playhead (I)">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4H5v16h5" /><path d="M19 7.5v9L12 12z" fill="currentColor" /></svg>
+                  </button>
+                </div>
+                <div class="pair">
+                  <label>End <input id="trim-end-time" class="number" type="text" autocomplete="off" /></label>
+                  <button id="mark-end" class="icon" type="button" aria-label="Set end" title="Set end to the playhead (O)">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h5v16h-5" /><path d="M5 7.5v9l7-4.5z" fill="currentColor" /></svg>
+                  </button>
+                </div>
+              </div>
+              <div class="part-tools">
+                <button id="split" class="icon" type="button" aria-label="Split" title="Split at the playhead (S)">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="6" r="3" /><circle cx="6" cy="18" r="3" /><path d="M20 4 8.1 15.9M14.5 14.5 20 20M8.1 8.1 12 12" /></svg>
+                </button>
+                <button id="add-part" type="button" title="Keep another part, starting at the playhead (A)">Add part</button>
+                <button id="remove-part" type="button" title="Remove the selected part (Delete)">Remove part</button>
+              </div>
+              <div class="zoom" role="group" aria-label="Timeline zoom">
+                <span class="length">Length <b id="clip-length" class="number"></b></span>
+                <button id="zoom-out" type="button" aria-label="Zoom out" title="Zoom out (-)">−</button>
+                <button id="zoom-fit" type="button" title="Show the whole track (0)">Fit</button>
+                <button id="zoom-in" type="button" aria-label="Zoom in" title="Zoom in (+, or Ctrl and the mouse wheel)">+</button>
+              </div>
             </div>
-            <div class="part-tools" role="group" aria-label="Timeline zoom">
-              <button id="zoom-out" type="button" aria-label="Zoom out" title="Zoom out (-)">−</button>
-              <button id="zoom-fit" type="button" title="Show the whole track (0)">Fit</button>
-              <button id="zoom-in" type="button" aria-label="Zoom in" title="Zoom in (+, or Ctrl and the mouse wheel)">+</button>
-            </div>
-            <span class="length">Length <b id="clip-length" class="number"></b></span>
           </div>
           <div id="track-scroll">
             <div id="track">
@@ -117,139 +136,158 @@
           <p id="track-swipe" aria-hidden="true">‹ Swipe here to look around ›</p>
           <div id="sequence" hidden>
             <span id="sequence-label">Play order</span>
-            <div id="part-list" role="group" aria-labelledby="sequence-label"></div>
             <div class="part-tools">
-              <button id="move-earlier" type="button" title="Play the selected part earlier ([)">Move earlier</button>
-              <button id="move-later" type="button" title="Play the selected part later (])">Move later</button>
+              <button id="move-earlier" class="icon" type="button" aria-label="Move earlier" title="Play the selected part earlier ([)">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H4M10 6l-6 6 6 6" /></svg>
+              </button>
+              <button id="move-later" class="icon" type="button" aria-label="Move later" title="Play the selected part later (])">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16M14 6l6 6-6 6" /></svg>
+              </button>
             </div>
+            <div id="part-list" role="group" aria-labelledby="sequence-label"></div>
           </div>
         </section>
       </main>
 
       <aside>
-        <div class="scroller">
-        <div id="settings">
-          <section>
-            <h2>Crop</h2>
-            <div id="ratios" class="choices" role="group" aria-label="Aspect ratio"></div>
-            <label class="inline">
-              Custom ratio <input id="ratio-custom" type="text" placeholder="21:9" autocomplete="off" title="Width to height, such as 21:9 or 2.35" />
-            </label>
-            <p id="ratio-note" class="note" role="alert" data-tone="error" hidden></p>
-            <div class="fields four">
-              <label>Left <input id="crop-x" type="number" min="0" /></label>
-              <label>Top <input id="crop-y" type="number" min="0" /></label>
-              <label>Width <input id="crop-width" type="number" min="16" /></label>
-              <label>Height <input id="crop-height" type="number" min="16" /></label>
-            </div>
-          </section>
-
-          <section>
-            <h2>Rotate and flip</h2>
-            <div class="orient">
-              <button type="button" data-orient="rotate-left" aria-label="Rotate left" title="Rotate left">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4v5h5M4.6 9A8 8 0 1 1 4 13" /></svg>
-              </button>
-              <button type="button" data-orient="rotate-right" aria-label="Rotate right" title="Rotate right">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 4v5h-5M19.4 9A8 8 0 1 0 20 13" /></svg>
-              </button>
-              <button type="button" data-orient="flip-horizontal" aria-label="Flip left to right" title="Flip left to right">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M9 7v10H3zM15 7v10h6z" /></svg>
-              </button>
-              <button type="button" data-orient="flip-vertical" aria-label="Flip top to bottom" title="Flip top to bottom">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h18M7 9h10V3zM7 15h10v6z" /></svg>
-              </button>
-            </div>
-          </section>
-
-          <section>
-            <h2>Size</h2>
-            <select id="size-preset" aria-label="Output size">
-              <option value="crop">Same as crop</option>
-              <option value="2160">2160p</option>
-              <option value="1440">1440p</option>
-              <option value="1080">1080p</option>
-              <option value="720">720p</option>
-              <option value="480">480p</option>
-              <option value="360">360p</option>
-              <option value="custom" hidden>Custom</option>
-            </select>
-            <div class="fields two">
-              <label>Width <input id="size-width" type="number" min="2" max="7680" step="2" /></label>
-              <label>Height <input id="size-height" type="number" min="2" max="7680" step="2" /></label>
-            </div>
-            <label class="check"><input id="size-lock" type="checkbox" checked /> Keep proportions</label>
-          </section>
-
-          <section>
-            <h2>Frame rate</h2>
-            <select id="rate-preset" aria-label="Frame rate"></select>
-            <label id="rate-custom-field" class="inline" hidden>
-              Frames per second <input id="rate-custom" type="number" min="1" max="120" step="any" />
-            </label>
-            <p id="rate-note" class="note" hidden>Higher than the original, so frames repeat. Motion won’t look smoother.</p>
-          </section>
-
-          <section>
-            <h2>Format</h2>
-            <select id="container" aria-label="File format">
-              <option value="mp4">MP4</option>
-              <option value="webm">WebM</option>
-              <option value="webp">WebP animation</option>
-            </select>
-            <div id="webp-options" hidden>
-              <label class="check"><input id="reduce-noise" type="checkbox" /> Reduce noise</label>
-              <p class="note">Makes grainy clips smaller. Fine detail softens, and faint movement may leave trails.</p>
-            </div>
-            <p id="engine-note" class="note" hidden></p>
-          </section>
-
-          <section>
-            <h2>Picture quality</h2>
-            <select id="quality" aria-label="Picture quality">
-              <option value="low">Low (smallest file)</option>
-              <option value="medium">Medium</option>
-              <option value="high">High</option>
-              <option value="very-high">Very high (largest file)</option>
-            </select>
-          </section>
-
-          <section id="sound-section">
-            <h2>Sound</h2>
-            <label class="check"><input id="remove-sound" type="checkbox" /> Remove sound</label>
-          </section>
-
-          <section>
-            <h2>Subtitles</h2>
-            <button id="find-subtitles" type="button">Find subtitles</button>
-            <div id="subtitles-found" hidden>
-              <select id="subtitle-track" aria-label="Subtitle track"></select>
-              <button id="save-subtitles" type="button">Save .srt</button>
-            </div>
-            <p id="subtitles-status" class="note" role="status"></p>
-          </section>
-
-          <button id="reset" class="quiet" type="button">Reset all edits</button>
+        <div id="panel-tabs" role="tablist" aria-label="Controls">
+          <button id="tab-trim" type="button" role="tab" aria-controls="panel-trim">Trim</button>
+          <button id="tab-crop" type="button" role="tab" aria-controls="panel-crop">Crop</button>
+          <button id="tab-output" type="button" role="tab" aria-controls="panel-output">Output</button>
         </div>
+        <div class="scroller">
+          <div id="settings">
+            <!-- For the trim controls, when the panel has tabs. -->
+            <div id="panel-trim"></div>
+            <div id="panel-crop">
+              <section>
+                <h2>Crop</h2>
+                <div id="ratios" class="choices" role="group" aria-label="Aspect ratio"></div>
+                <label class="inline">
+                  Custom ratio <input id="ratio-custom" type="text" placeholder="21:9" autocomplete="off" title="Width to height, such as 21:9 or 2.35" />
+                </label>
+                <p id="ratio-note" class="note" role="alert" data-tone="error" hidden></p>
+                <div class="fields four">
+                  <label>Left <input id="crop-x" type="number" min="0" /></label>
+                  <label>Top <input id="crop-y" type="number" min="0" /></label>
+                  <label>Width <input id="crop-width" type="number" min="16" /></label>
+                  <label>Height <input id="crop-height" type="number" min="16" /></label>
+                </div>
+                <div class="row">
+                  <h3>Rotate, flip</h3>
+                  <div class="orient">
+                    <button type="button" data-orient="rotate-left" aria-label="Rotate left" title="Rotate left">
+                      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4v5h5M4.6 9A8 8 0 1 1 4 13" /></svg>
+                    </button>
+                    <button type="button" data-orient="rotate-right" aria-label="Rotate right" title="Rotate right">
+                      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 4v5h-5M19.4 9A8 8 0 1 0 20 13" /></svg>
+                    </button>
+                    <button type="button" data-orient="flip-horizontal" aria-label="Flip left to right" title="Flip left to right">
+                      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M9 7v10H3zM15 7v10h6z" /></svg>
+                    </button>
+                    <button type="button" data-orient="flip-vertical" aria-label="Flip top to bottom" title="Flip top to bottom">
+                      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h18M7 9h10V3zM7 15h10v6z" /></svg>
+                    </button>
+                  </div>
+                </div>
+              </section>
+            </div>
+            <div id="panel-output">
+              <section>
+                <h2>Output</h2>
+                <div class="row">
+                  <h3>Size</h3>
+                  <select id="size-preset" aria-label="Output size">
+                    <option value="crop">Same as crop</option>
+                    <option value="2160">2160p</option>
+                    <option value="1440">1440p</option>
+                    <option value="1080">1080p</option>
+                    <option value="720">720p</option>
+                    <option value="480">480p</option>
+                    <option value="360">360p</option>
+                    <option value="custom" hidden>Custom</option>
+                  </select>
+                  <div class="fields sides">
+                    <label>W <input id="size-width" type="number" min="2" max="7680" step="2" aria-label="Width" /></label>
+                    <label>H <input id="size-height" type="number" min="2" max="7680" step="2" aria-label="Height" /></label>
+                  </div>
+                  <label class="check"><input id="size-lock" type="checkbox" checked /> Keep proportions</label>
+                </div>
 
-        <section id="command-section">
-          <div class="heading">
-            <h2><label for="command">FFmpeg command</label></h2>
-            <button id="copy-command" type="button">Copy</button>
+                <div class="row">
+                  <h3>Frame rate</h3>
+                  <select id="rate-preset" aria-label="Frame rate"></select>
+                  <label id="rate-custom-field" class="inline" hidden>
+                    Frames per second <input id="rate-custom" type="number" min="1" max="120" step="any" />
+                  </label>
+                  <p id="rate-note" class="note" hidden>Higher than the original, so frames repeat. Motion won’t look smoother.</p>
+                </div>
+
+                <div class="row">
+                  <h3>Format</h3>
+                  <select id="container" aria-label="File format">
+                    <option value="mp4">MP4</option>
+                    <option value="webm">WebM</option>
+                    <option value="webp">WebP animation</option>
+                  </select>
+                  <div id="webp-options" hidden>
+                    <label class="check"><input id="reduce-noise" type="checkbox" /> Reduce noise</label>
+                    <p class="note">Makes grainy clips smaller. Fine detail softens, and faint movement may leave trails.</p>
+                  </div>
+                  <p id="engine-note" class="note" hidden></p>
+                </div>
+
+                <div class="row">
+                  <h3>Quality</h3>
+                  <select id="quality" aria-label="Picture quality">
+                    <option value="low">Low (smallest file)</option>
+                    <option value="medium">Medium</option>
+                    <option value="high">High</option>
+                    <option value="very-high">Very high (largest file)</option>
+                  </select>
+                </div>
+
+                <div id="sound-section" class="row">
+                  <h3>Sound</h3>
+                  <label class="check"><input id="remove-sound" type="checkbox" /> Remove sound</label>
+                </div>
+
+                <div class="row">
+                  <h3>Subtitles</h3>
+                  <button id="find-subtitles" type="button">Find subtitles</button>
+                  <div id="subtitles-found" hidden>
+                    <select id="subtitle-track" aria-label="Subtitle track"></select>
+                    <button id="save-subtitles" type="button">Save .srt</button>
+                  </div>
+                  <p id="subtitles-status" class="note" role="status"></p>
+                </div>
+                <button id="reset" class="quiet" type="button">Reset all edits</button>
+              </section>
+            </div>
           </div>
-          <textarea id="command" class="number" rows="9" readonly spellcheck="false"></textarea>
-          <p class="note">Makes the same edit with your own FFmpeg. Run it in the folder that holds the video.</p>
-        </section>
+
+          <section id="command-section">
+            <details id="command-details">
+              <summary>FFmpeg command</summary>
+            </details>
+            <button id="copy-command" type="button">Copy</button>
+            <!-- After Copy, not inside the details, so that Tab goes from top to bottom. -->
+            <div id="command-body">
+              <textarea id="command" class="number" rows="9" readonly spellcheck="false" aria-label="FFmpeg command"></textarea>
+              <p class="note">Makes the same edit with your own FFmpeg. Run it in the folder that holds the video.</p>
+            </div>
+          </section>
         </div>
 
         <div id="export-bar">
+          <p id="export-status" role="status"></p>
+          <p id="summary" class="number"></p>
           <button id="export" class="primary" type="button">Export video</button>
           <button id="save-frame" type="button" title="Save the frame at the playhead, with your edits, at the export size">Save frame as PNG</button>
           <div id="export-running" hidden>
             <progress id="progress" max="1" value="0" aria-label="Export progress"></progress>
             <button id="cancel" type="button">Cancel</button>
           </div>
-          <p id="export-status" role="status"></p>
         </div>
       </aside>
     </div>

@@ -1,4 +1,5 @@
 import { openInputs, type Container, type Recipe } from '../core/ffmpeg-command';
+import { resultSummary } from '../core/labels';
 import { totalLength } from '../core/parts';
 import { formatTime } from '../core/time';
 import type { Clip } from '../media/clip';
@@ -6,8 +7,9 @@ import { chooseDestination, type Destination } from '../media/destination';
 import { chooseEngine, ExportError, runnerFor, type Engine } from '../media/export';
 import type { Editor, SourceInfo } from '../state/editor';
 import { byId } from './dom';
+import { setLocked } from './locked';
 import type { Player } from './player';
-import { captureFrame } from './result';
+import { captureFrame, lookOf } from './result';
 
 const codecNames: Record<string, string> = { avc: 'H.264', hevc: 'H.265', vp9: 'VP9', vp8: 'VP8', av1: 'AV1' };
 
@@ -20,15 +22,22 @@ export function mountExport(clips: ReadonlyMap<SourceInfo, Clip>, editor: Editor
   const progress = byId<HTMLProgressElement>('progress');
   const running = byId('export-running');
   const status = byId('export-status');
-  const locked = [byId('workspace'), byId('settings'), byId('open-another'), byId('add-videos')];
+  const summary = byId('summary');
   let current: AbortController | null = null;
+  /** What would have been exported when the message was shown. */
+  let shownFor = '';
+  const wanted = () => JSON.stringify(editor.recipe);
 
   const say = (text: string, tone: 'info' | 'error' = 'info') => {
     status.textContent = text;
     status.dataset.tone = tone;
+    shownFor = wanted();
   };
+  /** `changed` is whether what was saved has been edited since the saving began. Videos can still join the track then. */
+  const saySaved = (text: string, changed: boolean) =>
+    say(changed ? `${text} Changes made meanwhile aren’t in it.` : text);
   const setRunning = (on: boolean) => {
-    for (const element of locked) element.inert = on;
+    setLocked(on);
     start.hidden = on;
     saveFrame.hidden = on;
     running.hidden = !on;
@@ -42,8 +51,11 @@ export function mountExport(clips: ReadonlyMap<SourceInfo, Clip>, editor: Editor
   setBusy(false);
   setRunning(false);
   mountEngineNote(clips, editor, signal);
-  editor.subscribe(({ container }) => {
+  editor.subscribe(({ container, parts }) => {
     start.textContent = `Export ${formatNames[container]}`;
+    summary.textContent = resultSummary(editor.output, totalLength(parts));
+    // "Saved" mustn't stay beside an edit that hasn't been.
+    if (!current && status.textContent && wanted() !== shownFor) say('');
   });
 
   const run = async () => {
@@ -52,6 +64,7 @@ export function mountExport(clips: ReadonlyMap<SourceInfo, Clip>, editor: Editor
     setBusy(true);
     try {
       const { state, recipe } = editor;
+      const made = wanted();
       const markSaved = editor.beginSave();
       const used = state.files.map((file) => clips.get(file)!);
       // First, because browsers only open a save dialog directly after a click.
@@ -77,7 +90,7 @@ export function mountExport(clips: ReadonlyMap<SourceInfo, Clip>, editor: Editor
       job.signal.throwIfAborted();
       const bytes = await destination.finish();
       markSaved();
-      say([`Saved ${destination.name} (${formatBytes(bytes)}).`, ...warnings].join(' '));
+      saySaved([`Saved ${destination.name} (${formatBytes(bytes)}).`, ...warnings].join(' '), wanted() !== made);
     } catch (error) {
       await destination?.discard();
       if (job.signal.aborted) say('Export cancelled.');
@@ -96,18 +109,21 @@ export function mountExport(clips: ReadonlyMap<SourceInfo, Clip>, editor: Editor
     let destination: Destination | null = null;
     setBusy(true);
     try {
-      const { width, height } = editor.output;
+      const look = lookOf(editor);
+      const { width, height } = look.output;
       const { name } = clips.get(player.file)!.file;
       const time = formatTime(player.video.currentTime).replaceAll(':', '-');
       // Started before the save dialog opens, to catch the frame that was showing at the click.
-      const capture = captureFrame(editor, player, signal);
+      const capture = captureFrame(look, player, signal);
       // Reported below, once the dialog has closed.
       capture.catch(() => {});
       destination = await chooseDestination(name, 'png', `frame-${time}`);
       if (!destination) return;
       await destination.write(new Uint8Array(await (await capture).arrayBuffer()));
       const bytes = await destination.finish();
-      if (!signal.aborted) say(`Saved ${destination.name} (${width} × ${height}, ${formatBytes(bytes)}).`);
+      if (signal.aborted) return;
+      const changed = JSON.stringify(lookOf(editor)) !== JSON.stringify(look);
+      saySaved(`Saved ${destination.name} (${width} × ${height}, ${formatBytes(bytes)}).`, changed);
     } catch (error) {
       await destination?.discard();
       if (signal.aborted) return;

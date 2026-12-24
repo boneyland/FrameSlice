@@ -48,6 +48,8 @@ export function mountTimeline(clips: ReadonlyMap<SourceInfo, Clip>, editor: Edit
     field: byId<HTMLInputElement>(`trim-${edge}-time`),
   }));
 
+  const trimFields = edges[0].field.closest<HTMLElement>('.trim-fields')!;
+
   const setEdge = (edge: keyof Trim, time: number) => {
     editor.setTrim(edge, time);
     player.pause();
@@ -105,6 +107,8 @@ export function mountTimeline(clips: ReadonlyMap<SourceInfo, Clip>, editor: Edit
       showValue(field, formatTime(trim[edge]));
     }
     length.textContent = formatTime(totalLength(parts));
+    // The most characters a time can have here, for the fields to make room for.
+    trimFields.style.setProperty('--time', String(formatTime(editor.duration).length));
   });
 
   for (const { edge, handle, field } of edges) {
@@ -207,7 +211,7 @@ export function mountTimeline(clips: ReadonlyMap<SourceInfo, Clip>, editor: Edit
       if (byId('workspace').inert) return;
       // Caps Lock makes them capitals.
       const letter = event.key.toLowerCase();
-      if (event.key === ' ' && !target.closest('button')) player.toggle();
+      if (event.key === ' ' && !target.closest('button, summary')) player.toggle();
       else if (event.key === 'ArrowLeft') player.step(event.shiftKey ? -10 : -1);
       else if (event.key === 'ArrowRight') player.step(event.shiftKey ? 10 : 1);
       else if (letter === 'i') setEdge('start', player.time);
@@ -227,6 +231,6 @@ export function mountTimeline(clips: ReadonlyMap<SourceInfo, Clip>, editor: Edit
   );
 
   const stills = new Map<SourceInfo, HTMLCanvasElement[]>();
-  const drawSequence = mountSequence(editor, player, stills, signal);
+  const drawSequence = mountSequence(clips, editor, player, stills, signal);
   mountFilm(clips, editor, view, stills, drawSequence, signal);
 }

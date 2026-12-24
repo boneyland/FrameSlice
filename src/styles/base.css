@@ -1,18 +1,30 @@
 :root {
   color-scheme: dark;
   /* Neutral greys, so the interface doesn't tint how the video's colours look. */
-  --ground: #121315;
-  --panel: #1b1d20;
-  --control: #282b2f;
-  --control-hover: #33373c;
-  --line: #303338;
-  --text: #eceef0;
-  --muted: #a3a8af;
-  --accent: #f4b63f;
-  --on-accent: #221804;
+  --ground: #141414;
+  --panel: #222222;
+  --control: #333333;
+  --control-hover: #404040;
+  --pressed: #555555;
+  --pressed-hover: #5e5e5e;
+  --line: #3a3a3a;
+  --edge: #7a7a7a;
+  --text: #ededed;
+  --muted: #b0b0b0;
+  /* Marks what is kept, and nothing else. On footage it needs the dark edge. */
+  --keep: #f4b63f;
+  --dark-edge: rgb(0 0 0 / 0.65);
   --error: #ff9385;
-  --radius: 6px;
+  --radius: 4px;
+  /* The height of controls. */
+  --tap: 32px;
   font: 14px/1.45 system-ui, sans-serif;
+}
+
+@media (pointer: coarse) {
+  :root {
+    --tap: 44px;
+  }
 }
 
 *,
@@ -32,17 +44,9 @@ body {
   color: var(--text);
 }
 
-body.dropping::after {
-  content: '';
-  position: fixed;
-  inset: 8px;
-  border: 2px dashed var(--accent);
-  border-radius: 12px;
-  pointer-events: none;
-}
-
 h1,
 h2,
+h3,
 p {
   margin: 0;
 }
@@ -58,11 +62,27 @@ button,
 select,
 input[type='number'],
 input[type='text'] {
-  min-height: 34px;
+  min-height: var(--tap);
   padding: 0 12px;
   border: 1px solid transparent;
   border-radius: var(--radius);
   background: var(--control);
+}
+
+/* Wells to type in, unlike the filled buttons and menus. */
+input[type='number'],
+input[type='text'] {
+  border-color: var(--edge);
+  background: var(--ground);
+}
+
+/* Phones zoom in on fields with smaller text. */
+@media (pointer: coarse) {
+  input,
+  select,
+  textarea {
+    font-size: 16px;
+  }
 }
 
 button {
@@ -79,21 +99,25 @@ button:disabled {
   cursor: default;
 }
 
-button[aria-pressed='true'] {
-  border-color: var(--accent);
-  color: var(--accent);
+button:is([aria-pressed='true'], [aria-selected='true']) {
+  border-color: var(--muted);
+  background: var(--pressed);
+}
+
+button:is([aria-pressed='true'], [aria-selected='true']):hover:not(:disabled) {
+  background: var(--pressed-hover);
 }
 
 button.primary {
-  min-height: 42px;
+  min-height: max(42px, var(--tap));
   padding: 0 20px;
-  background: var(--accent);
-  color: var(--on-accent);
+  background: var(--text);
+  color: var(--ground);
   font-weight: 600;
 }
 
 button.primary:hover:not(:disabled) {
-  background: #ffc75c;
+  background: #fff;
 }
 
 button.quiet {
@@ -102,7 +126,7 @@ button.quiet {
 }
 
 :focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid #fff;
   outline-offset: 2px;
 }
 
@@ -123,109 +147,116 @@ body[data-screen='editor'] #start-screen {
 }
 
 #start-screen {
-  height: 100%;
+  --margin: 24px;
+  /* Not height, as a long message can take more. */
+  min-height: 100%;
   display: grid;
   place-content: center;
+}
+
+/* Stands where the picture will be. */
+#drop-frame {
+  display: grid;
+  /* The outer rows are equal, which keeps the button in place when there's a message in the last one. */
+  grid-template-rows: minmax(3em, 1fr) auto auto auto minmax(3em, 1fr);
   justify-items: center;
   gap: 14px;
-  padding: 24px;
+  width: min(960px, 100vw - 2 * var(--margin), (100dvh - 2 * var(--margin)) * 16 / 9);
+  min-height: min(400px, 100dvh - 2 * var(--margin));
+  aspect-ratio: 16 / 9;
+  padding: 0 16px;
+  border: 2px solid var(--keep);
+  background: var(--panel);
   text-align: center;
 }
 
-#start-screen h1 {
+body.dropping #drop-frame {
+  border-width: 6px;
+}
+
+/* Fills the first row. */
+#drop-frame::before {
+  content: '';
+}
+
+#drop-frame h1 {
   font-size: 30px;
   line-height: 1.2;
   letter-spacing: -0.015em;
 }
 
-#start-screen p {
+#drop-frame p {
   color: var(--muted);
   max-width: 46ch;
 }
 
-#start-screen .primary {
-  margin-top: 10px;
+#drop-frame .primary {
+  margin-top: 6px;
 }
 
-#start-screen #message {
-  min-height: 1.5em;
+#drop-frame #message {
+  max-width: 70ch;
+  overflow-wrap: anywhere;
 }
 
-#start-screen #message[data-tone='error'] {
+#drop-frame #message[data-tone='error'] {
   color: var(--error);
 }
 
-#editor-screen {
-  height: 100%;
-  display: grid;
-  grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) 300px;
+.with-touch {
+  display: none;
 }
 
-header {
-  grid-column: 1 / -1;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 8px 16px;
-  border-bottom: 1px solid var(--line);
-}
-
-.file {
-  display: flex;
-  align-items: baseline;
-  gap: 12px;
-  min-width: 0;
-}
-
-.open-buttons {
-  display: flex;
-  flex-shrink: 0;
-  gap: 8px;
-}
-
-.file strong {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.file span {
-  color: var(--muted);
-  white-space: nowrap;
-}
-
-.file [role='status'] {
-  white-space: normal;
-}
-
-.file [role='status'][data-tone='error'] {
-  color: var(--error);
-}
-
-#workspace {
-  display: grid;
-  grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr);
-  min-width: 0;
-}
-
-/* Narrow screens: the picture first, settings below, page scrolls. */
-@media (max-width: 860px) {
-  #editor-screen {
-    height: auto;
-    grid-template: auto auto auto / minmax(0, 1fr);
+@media (pointer: coarse) {
+  .with-mouse {
+    display: none;
   }
 
-  #workspace {
-    grid-template-rows: auto 52dvh auto;
+  .with-touch {
+    display: inline;
+  }
+}
+
+@media (max-width: 639px) {
+  #start-screen {
+    --margin: 16px;
+  }
+}
+
+/* The least height is more than the shape of a video gives here, and the shape would keep it from growing with a message. */
+@media (max-width: 759px) {
+  #drop-frame {
+    aspect-ratio: auto;
+  }
+}
+
+/* Too low for the shape of a video. */
+@media (max-height: 499px) {
+  #start-screen {
+    --margin: 12px;
   }
 
-  .file {
-    flex-direction: column;
-    gap: 0;
+  #drop-frame {
+    gap: 8px;
+    width: min(960px, 100vw - 2 * var(--margin));
+    aspect-ratio: auto;
   }
 
-  .file strong {
-    max-width: 100%;
+  #drop-frame h1 {
+    font-size: 24px;
   }
+
+  #drop-frame p {
+    max-width: none;
+  }
+}
+
+/* The editor's frame for dropped videos is the whole window. */
+body.dropping[data-screen='editor']::after {
+  content: '';
+  position: fixed;
+  z-index: 10;
+  inset: 0;
+  border: 4px solid var(--keep);
+  pointer-events: none;
 }
