@@ -173,6 +173,16 @@
   max-height: calc(100% - 2 * var(--pad));
 }
 
+/* Over the preview, which is black then. */
+#result-note {
+  position: absolute;
+  max-width: min(36ch, 100% - 2 * var(--pad));
+  padding: 8px 12px;
+  border-radius: var(--radius);
+  background: var(--panel);
+  text-align: center;
+}
+
 #stage[data-view='edit'] #result {
   display: none;
 }

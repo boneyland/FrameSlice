@@ -276,6 +276,43 @@
   font-size: 11px;
 }
 
+.no-stills {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 20px;
+  pointer-events: none;
+}
+
+/* Stays in view when zoomed in. */
+.no-stills span {
+  position: sticky;
+  left: 20px;
+  right: 20px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.no-stills i {
+  font-style: normal;
+}
+
+/* Clear of the name below it and the part's number beside it. */
+#film[data-named] .no-stills {
+  align-items: start;
+  justify-content: start;
+  padding-top: 8px;
+}
+
+#film[data-named] .no-stills i {
+  display: none;
+}
+
 .strip canvas {
   flex: 1 1 0;
   min-width: 0;

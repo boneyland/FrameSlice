@@ -174,6 +174,7 @@ These are by design or can't be helped. Known bugs are in the [backlog](docs/bac
 
 - Subtitles stored as pictures, as on DVDs and Blu-rays, can't be saved.
 - The preview uses the browser's video player, so the browser must be able to play the file.
+- Firefox for Android can't read the picture of most videos, though it plays them. There, the track has no stills, and **Preview** and **Save frame** don't work. Exports do.
 - When files have different frame rates and none is chosen, the FFmpeg versions use the highest, while WebCodecs keeps each file's own.
 - The FFmpeg fallback uses one thread when it has to open more than 12 parts separately, as it does for several files or a changed order.
 - The FFmpeg fallback holds the finished file in memory, and is best for short clips, above all on phones.

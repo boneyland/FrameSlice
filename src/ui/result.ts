@@ -1,5 +1,6 @@
 import { fitInside, type Size } from '../core/geometry';
 import { resultTime } from '../core/parts';
+import { canCopyFrame } from '../media/copyable';
 import type { Editor } from '../state/editor';
 import { byId } from './dom';
 import type { Player } from './player';
@@ -48,6 +49,7 @@ export async function captureFrame(look: Look, player: Player, signal: AbortSign
     if (player.video.error) throw unreadable();
     await frameReady(player.video, signal);
   }
+  if (!canCopyFrame(player.video)) throw new Error('this browser can’t read the picture of this video.');
   const canvas = document.createElement('canvas');
   const context = canvas.getContext('2d', { alpha: false });
   if (!context) throw new Error('the browser is out of memory.');
@@ -79,6 +81,7 @@ function frameReady(video: HTMLVideoElement, signal: AbortSignal): Promise<void>
 export function mountResult(editor: Editor, player: Player) {
   const canvas = byId<HTMLCanvasElement>('result');
   const context = canvas.getContext('2d')!;
+  const note = byId('result-note');
   let active = false;
   let shownFrame = NaN;
 
@@ -89,6 +92,9 @@ export function mountResult(editor: Editor, player: Player) {
       width: Math.max(1, Math.round(output.width * shrink)),
       height: Math.max(1, Math.round(output.height * shrink)),
     });
+    const { video } = player;
+    // While it loads there is nothing to copy yet, which says nothing about the browser.
+    if (video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) note.hidden = canCopyFrame(video);
   };
 
   player.onTick(() => {
@@ -105,6 +111,7 @@ export function mountResult(editor: Editor, player: Player) {
   return {
     setActive(value: boolean) {
       active = value;
+      note.hidden = true;
       if (active) draw();
     },
   };

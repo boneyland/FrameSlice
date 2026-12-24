@@ -16,6 +16,18 @@ const REST = 150;
 
 type Strip = { element: HTMLElement; stills: HTMLCanvasElement[]; tiles: Map<string, HTMLCanvasElement> };
 
+/** Says why a strip is empty. */
+function noStills() {
+  const note = document.createElement('div');
+  note.className = 'no-stills';
+  const text = document.createElement('span');
+  const where = document.createElement('i');
+  where.textContent = ' in this browser';
+  text.append('No stills', where);
+  note.append(text);
+  return note;
+}
+
 /**
  * One strip of stills for each file, as wide as the file is long. `onStill` runs as each still becomes ready. Zooming in
  * replaces them with closer ones, only for the stretch on screen.
@@ -66,10 +78,16 @@ export function mountFilm(
     const made: Strip = { element, stills: [], tiles: new Map() };
     strips.set(file, made);
     stills.set(file, made.stills);
+    const note = noStills();
     queue(async () => {
       for await (const still of filmstrip(clip, evenTimes(file.duration, STILLS), STILL_HEIGHT, signal)) {
         if (signal.aborted) return;
-        if (!still) continue;
+        if (!still) {
+          // At once, as the rest can take a while.
+          if (made.stills.length === 0) element.append(note);
+          continue;
+        }
+        note.remove();
         element.append(still);
         made.stills.push(still);
         onStill();

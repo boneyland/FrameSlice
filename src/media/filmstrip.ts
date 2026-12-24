@@ -1,10 +1,11 @@
 import { CanvasSink } from 'mediabunny';
 import type { Clip } from './clip';
+import { canCopyFrame } from './copyable';
 
 /** The middles of `count` equal stretches. */
 export const evenTimes = (duration: number, count: number) => Array.from({ length: count }, (_, i) => ((i + 0.5) / count) * duration);
 
-/** Stills for the timeline at the given times, in ascending order, yielded as they become ready. null where there is no frame. */
+/** Stills for the timeline at the given times, in ascending order, yielded as they become ready. null where there is no frame, or none that can be copied. */
 export function filmstrip(clip: Clip, times: number[], height: number, signal: AbortSignal): AsyncGenerator<HTMLCanvasElement | null> {
   return clip.decodable ? decoded(clip, times, height) : captured(clip, times, height, signal);
 }
@@ -31,6 +32,10 @@ async function* captured(clip: Clip, times: number[], height: number, signal: Ab
       const seeked = once(video, 'seeked', signal);
       video.currentTime = time;
       await seeked;
+      if (!canCopyFrame(video)) {
+        yield null;
+        continue;
+      }
       const canvas = document.createElement('canvas');
       canvas.height = height;
       canvas.width = Math.max(1, Math.round((height * clip.info.width) / clip.info.height));

@@ -4,26 +4,16 @@ Known problems and ideas, none of them fixed. Last updated on 2026-12-24. Most w
 
 Remove an entry when it's done. "Seen" means that somebody watched it happen. "Read" means that it follows from the code but wasn't tried.
 
-## Bugs
-
-### The track is black in Firefox for Android
-
-Seen on the phone. The same page was fine in Chrome. Older than the redesign.
-
-- Without WebCodecs, the stills come from a hidden video that is stepped through the clip (`captured` in `src/media/filmstrip.ts`). Chrome took that path too, as the page was served over plain HTTP, so the path itself works.
-- Not reproduced in Firefox 163 on the laptop with `dom.media.webcodecs.enabled` off, which takes the same path. All stills were drawn. There, `requestVideoFrameCallback` ran together with `seeked`, and the picture was the same 400 ms later. So the first guess, that `seeked` comes before the frame can be drawn, may still hold on the phone, but nothing supports it yet.
-- Next: debug it on the phone itself, over USB. Compare a still drawn at `seeked` with one drawn later, and one from a hidden video that is in the page rather than outside it. Check whether **Preview** and **Save frame** are black too, and whether it also happens over HTTPS.
-
-### The development server gave an incomplete page over the network
-
-Seen once on the phone with `npm run dev -- --host`. Not reproduced from the laptop, over the same address, in Chromium or Firefox. The cause isn't known, and the built app works. The README says to use the build for phones.
-
 ## Smaller faults
 
 - **FFmpeg could still hang at "Starting FFmpeg…"** if its small script (0.1 MB) stalls, as the 30-second limit only covers the large file. Cancel works. Read. `start` in `src/media/export/ffmpeg.ts`.
+- **The development server's page is slow to load on a phone** with `npm run dev -- --host`. It does load fully. Seen.
 
 ## Ideas
 
+- **Stills, Preview and Save frame in Firefox for Android.** The app now says that it can't show them, as Firefox can't copy frames that the phone's own chip decodes ([Mozilla's bug 1526207](https://bugzilla.mozilla.org/show_bug.cgi?id=1526207)).
+  - Seen on the phone, in Firefox 163 beta: H.264, HEVC and VP9 play, but come out empty through `drawImage` and `createImageBitmap`, and as one flat colour through WebGL. For H.264 and VP9, `VideoFrame` and `captureStream` fail too. VP8 works in all of them. Waiting longer, playing first, or having the video in the page makes no difference. There is no `VideoDecoder`, even on a secure page.
+  - FFmpeg could read the frames instead, at the cost of loading it first. Or wait for Firefox: `canCopyFrame` in `src/media/copyable.ts` notices by itself when it works.
 - **Say when a trim time is wrong.** Start and End silently go back to the old time today. Left out of the redesign on purpose.
 
 ## Not checked yet
