@@ -2,6 +2,8 @@
 
 Crop, trim, cut out, reorder and join parts of one or more videos, and rotate, flip, resize and change the frame rate, in the browser. Nothing is uploaded.
 
+![The editor, with a square crop box on the picture, four parts on the track and the export settings beside it](docs/superpowers/specs/2026-12-24-appearance/after-1280.jpg)
+
 ## Run it
 
 Needs Node.js 22 or later.
@@ -183,5 +185,7 @@ These are by design or can't be helped. Known bugs are in the [backlog](docs/bac
 - Where the browser has no "save as" file picker, the export is held in memory until it finishes, so very long videos may fail.
 
 ## Licences
+
+Video Cropper is free software under the [GNU General Public License](LICENSE), version 3 or, at your option, any later version (GPL-3.0-or-later).
 
 The FFmpeg WebAssembly builds (`@ffmpeg/core`, `@ffmpeg/core-mt`) are GPL-2.0-or-later, and Mediabunny is MPL-2.0. Check what they ask of you before distributing the app.

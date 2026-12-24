@@ -2,7 +2,8 @@
   "name": "video-cropper",
   "private": true,
   "version": "0.1.0",
-  "description": "Crop, trim, rotate, flip, resize and retime videos entirely in the browser.",
+  "description": "Crop, trim, join and export videos in the browser. Nothing is uploaded.",
+  "license": "GPL-3.0-or-later",
   "type": "module",
   "engines": {
     "node": ">=22"
