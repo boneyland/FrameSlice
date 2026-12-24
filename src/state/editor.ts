@@ -170,6 +170,14 @@ export class Editor extends Store<Edit> {
     super.update({});
   }
 
+  /** Ends a step that changed only the parts, and takes it back. */
+  cancelStep() {
+    const before = this.#stepStart;
+    this.#stepStart = null;
+    // Parts from before a file came or went wouldn't fit the track.
+    if (before && before.files === this.state.files) super.update({ parts: before.parts, selected: before.selected });
+  }
+
   get canUndo(): boolean {
     return this.#past.length > 0;
   }

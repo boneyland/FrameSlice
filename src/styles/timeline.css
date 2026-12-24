@@ -202,33 +202,8 @@
   overflow: auto hidden;
   overscroll-behavior-x: contain;
   scrollbar-width: thin;
-}
-
-/* Swipes on the track itself move parts and the playhead, so touch screens get a strip beneath it to scroll with. */
-#track-swipe {
-  display: none;
-}
-
-@media (any-pointer: coarse) {
-  #track-scroll[data-zoomed] {
-    padding-bottom: 45px;
-  }
-
-  #track-scroll[data-zoomed] + #track-swipe {
-    display: grid;
-    place-items: center;
-    position: relative;
-    height: 32px;
-    /* Above the scrollbar, for laptops that have a mouse as well. */
-    margin-top: calc(-35px - var(--scrollbar, 0px));
-    margin-bottom: calc(3px + var(--scrollbar, 0px));
-    border-radius: var(--radius);
-    background: var(--control);
-    color: var(--muted);
-    font-size: 13px;
-    /* The scroller beneath takes the swipes. */
-    pointer-events: none;
-  }
+  /* Sideways, two-fingers.ts scrolls it. */
+  touch-action: pan-y;
 }
 
 #track {

@@ -6,6 +6,7 @@ import { byId, onDrag, onKeyRelease, showValue } from './dom';
 import { mountFilm } from './film';
 import type { Player } from './player';
 import { mountSequence } from './sequence';
+import { onTwoFingers } from './two-fingers';
 import { mountZoom } from './zoom';
 
 /** How far, in pixels, the pointer moves before a press on a part becomes a drag. */
@@ -32,7 +33,7 @@ export function mountTimeline(clips: ReadonlyMap<SourceInfo, Clip>, editor: Edit
   /** By file, as the time on the track also changes when files before it come and go. */
   const position = () => ({ file: player.file, time: player.video.currentTime });
   let shown = position();
-  /** Off while a part is dragged, as the view then follows the pointer. */
+  /** Off while a part is dragged or the track swiped, as the view then follows the pointer. */
   let following = true;
   /** Keeps the playhead in sight as it moves, but leaves the view alone when it doesn't. */
   const follow = () => {
@@ -192,6 +193,24 @@ export function mountTimeline(clips: ReadonlyMap<SourceInfo, Clip>, editor: Edit
     const grabbedAt = timeAt(down) - player.time;
     player.pause();
     return (move) => player.seek(timeAt(move) - grabbedAt);
+  });
+
+  onTwoFingers(byId('track-scroll'), signal, {
+    press() {
+      const { files, selected } = editor.state;
+      const { file, time } = player;
+      return () => {
+        editor.cancelStep();
+        editor.selectPart(selected);
+        player.seek(time, files.indexOf(file));
+      };
+    },
+    // The playhead goes back to where it was, which may be out of sight.
+    begin: () => void (following = false),
+    end() {
+      shown = position();
+      following = true;
+    },
   });
 
   splitButton.addEventListener('click', () => editor.split(player.time), { signal });

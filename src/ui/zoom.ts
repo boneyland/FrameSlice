@@ -29,7 +29,6 @@ export type TrackView = {
 export function mountZoom(editor: Editor, playheadTime: () => number, signal: AbortSignal): TrackView {
   const scroller = byId('track-scroll');
   const track = byId('track');
-  const timeline = byId('timeline');
   const zoomInButton = byId<HTMLButtonElement>('zoom-in');
   const zoomOutButton = byId<HTMLButtonElement>('zoom-out');
   const fitButton = byId<HTMLButtonElement>('zoom-fit');
@@ -59,9 +58,6 @@ export function mountZoom(editor: Editor, playheadTime: () => number, signal: Ab
     if (laidOut.width && laidOut.width !== room()) return;
     laidOut = { width: room(), start: timeAt(scroller.scrollLeft) };
     zoomInButton.disabled = zoom >= limit();
-    scroller.toggleAttribute('data-zoomed', zoom > 1);
-    // Keeps the strip to swipe on clear of it. Some browsers draw it over the content instead, taking no room.
-    timeline.style.setProperty('--scrollbar', `${scroller.offsetHeight - scroller.clientHeight}px`);
     zoomOutButton.disabled = fitButton.disabled = zoom <= 1;
     for (const listener of listeners) listener();
   };

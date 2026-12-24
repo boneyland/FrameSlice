@@ -313,7 +313,7 @@ Picture sizes match the table under Goals. The layouts were checked in Chromium,
 
 - Dragging along the track near the bottom of the screen doesn't set off system gestures.
 - The keyboard covers the field at first, but the page scrolls to show it once typing starts.
-- The swipe strip is close enough to the system's gesture or navigation bar to set it off by accident. It stays as it is for now.
+- The swipe strip is close enough to the system's gesture or navigation bar to set it off by accident. It has since been replaced by swiping the track itself with two fingers, in every layout.
 
 What came out differently, besides the changes made in the text above:
 

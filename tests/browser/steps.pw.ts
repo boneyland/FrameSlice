@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { openApp } from './app';
+import { liftLast, openApp, touchscreen } from './app';
 
 test('a crop drag is one undo step, whatever keys are pressed during it', async ({ page }) => {
   await openApp(page);
@@ -47,9 +47,8 @@ test.describe('with a touchscreen', () => {
     const box = page.locator('#crop-box');
     const label = () => box.getAttribute('aria-label');
     const { x, y, width, height } = (await box.boundingBox())!;
-    const touch = await page.context().newCDPSession(page);
-    const send = (type: 'touchStart' | 'touchMove' | 'touchEnd', ...touchPoints: { x: number; y: number; id: number }[]) =>
-      touch.send('Input.dispatchTouchEvent', { type, touchPoints });
+    const send = await touchscreen(page);
+    const lift = await liftLast(page);
     const corner = (by: number) => ({ x: x + width - by, y: y + height - by, id: 1 });
     const other = (by: number) => ({ x: x + width / 2 + by, y: y + height / 2 + by, id: 2 });
 
@@ -62,8 +61,7 @@ test.describe('with a touchscreen', () => {
     await send('touchMove', corner(60), other(40));
     await page.waitForTimeout(100);
     expect(await label()).toBe(cropped);
-    // Lifts the second.
-    await send('touchMove', corner(60));
+    await lift();
     await send('touchMove', corner(100));
     await expect(box).not.toHaveAttribute('aria-label', cropped!);
     await expect(page.locator('#crop-tag')).toBeVisible();

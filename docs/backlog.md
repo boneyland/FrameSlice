@@ -14,14 +14,6 @@ Seen on the phone. The same page was fine in Chrome. Older than the redesign.
 - Not reproduced in Firefox 163 on the laptop with `dom.media.webcodecs.enabled` off, which takes the same path. All stills were drawn. There, `requestVideoFrameCallback` ran together with `seeked`, and the picture was the same 400 ms later. So the first guess, that `seeked` comes before the frame can be drawn, may still hold on the phone, but nothing supports it yet.
 - Next: debug it on the phone itself, over USB. Compare a still drawn at `seeked` with one drawn later, and one from a hidden video that is in the page rather than outside it. Check whether **Preview** and **Save frame** are black too, and whether it also happens over HTTPS.
 
-### The swipe strip is close to the phone's own controls
-
-Seen on the phone, held sideways. The owner finds it acceptable for now.
-
-- The strip under a zoomed-in track is at the bottom edge of the window, next to the gesture or navigation bar. Using it can set off a gesture or press a button by accident.
-- Ideas: put it above the track, leave a gap under it, or scroll with two fingers on the track instead. The first two trade against the height of the picture, unless something else gives way.
-- Where: `src/styles/landscape.css`.
-
 ### The development server gave an incomplete page over the network
 
 Seen once on the phone with `npm run dev -- --host`. Not reproduced from the laptop, over the same address, in Chromium or Firefox. The cause isn't known, and the built app works. The README says to use the build for phones.

@@ -301,6 +301,20 @@ describe('undo and redo', () => {
     editor.redo();
     expect(editor.trim.start).toBe(3);
   });
+  it('can take a step back, without a trace in the history', () => {
+    const editor = new Editor(source);
+    editor.split(4);
+    editor.beginStep();
+    editor.setTrim('end', 6);
+    editor.selectPart(0);
+    editor.cancelStep();
+    expect(editor.trim).toEqual({ start: 4, end: source.duration });
+    editor.setTrim('end', 7);
+    editor.undo();
+    expect(editor.trim.end).toBe(source.duration);
+    editor.undo();
+    expect(editor.canUndo).toBe(false);
+  });
   it('announces the end of a step, so the buttons can update', () => {
     const editor = new Editor(source);
     let canUndo = false;

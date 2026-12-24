@@ -34,8 +34,15 @@ export function onNumber(
   );
 }
 
-/** What is being dragged. */
-const dragged = new WeakSet<HTMLElement>();
+/** What is being dragged, and what ends that. */
+const dragged = new Map<HTMLElement, AbortController>();
+
+export const isDragging = (within: HTMLElement) => [...dragged.keys()].some((element) => within.contains(element));
+
+/** Ends every drag in an element, as if released. */
+export function endDrags(within: HTMLElement) {
+  for (const [element, stop] of [...dragged]) if (within.contains(element)) stop.abort();
+}
 
 /**
  * Tracks a drag from pointerdown to release, even when the pointer leaves the element. `end` runs on release. Other
@@ -56,7 +63,7 @@ export function onDrag(
       down.preventDefault();
       element.setPointerCapture(down.pointerId);
       const stop = new AbortController();
-      dragged.add(element);
+      dragged.set(element, stop);
       stop.signal.addEventListener('abort', () => dragged.delete(element));
       if (end) stop.signal.addEventListener('abort', end);
       const on = (type: 'pointermove' | 'pointerup' | 'pointercancel' | 'lostpointercapture', then: typeof move) =>

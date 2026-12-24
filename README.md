@@ -127,7 +127,7 @@ While the box is resized or moved, a tag on the picture shows its size or positi
 
 ## Zooming the track
 
-Use the buttons above the track (on phones held sideways, in the **Trim** tab), the `+` and `-` keys, or Ctrl (Mac: Cmd) and the mouse wheel, to stretch the track for finer trims. The buttons and keys zoom in on the playhead, and the wheel on the pointer. Scroll sideways to look around. On touch screens, swipe the strip below the track, as swipes on the track itself move parts and the playhead. The view follows the playhead as it moves.
+Use the buttons above the track (on phones held sideways, in the **Trim** tab), the `+` and `-` keys, or Ctrl (Mac: Cmd) and the mouse wheel, to stretch the track for finer trims. The buttons and keys zoom in on the playhead, and the wheel on the pointer. Scroll sideways to look around. On touch screens, swipe the track with two fingers (a quick swipe glides on), as one finger moves parts and the playhead. The view follows the playhead as it moves.
 
 ## Moving a part
 
