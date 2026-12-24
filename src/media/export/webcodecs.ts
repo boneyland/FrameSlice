@@ -3,13 +3,16 @@ import {
   getFirstEncodableVideoCodec,
   Mp4OutputFormat,
   Output,
-  Quality,
+  VideoSampleSink,
+  VideoSampleSource,
   WebMOutputFormat,
   type DiscardedTrack,
   type VideoCodec,
 } from 'mediabunny';
 import type { Container, Recipe } from '../../core/ffmpeg-command';
-import { ExportError, type RunExport } from './types';
+import { latencyMode, videoQuality } from './encoding';
+import { joinedVideo } from './retime';
+import { ExportError, type ExportRequest, type RunExport } from './types';
 
 const formats = {
   // Streaming to disk can't move the index to the front afterwards, so it stays at the end there.
@@ -26,7 +29,7 @@ export function outputFormat(container: Container, streaming: boolean) {
 export async function pickCodec({ container, output, quality }: Recipe): Promise<VideoCodec | null> {
   // Browsers have no encoder for animated WebP.
   if (container === 'webp' || typeof VideoEncoder === 'undefined') return null;
-  return getFirstEncodableVideoCodec(outputFormat(container, false).getSupportedVideoCodecs(), { ...output, quality: new Quality(quality) });
+  return getFirstEncodableVideoCodec(outputFormat(container, false).getSupportedVideoCodecs(), { ...output, quality: videoQuality(quality) });
 }
 
 /** The crop as Mediabunny wants it, or undefined when the whole picture is kept. */
@@ -40,6 +43,7 @@ export const exportWithWebCodecs: RunExport = async ({ clips, recipe, destinatio
   const { orientation, output: size, parts, frameRate, container, quality, removeSound } = recipe;
   const codec = await pickCodec(recipe);
   if (!codec) throw new ExportError('Your browser can’t encode this format at this size.');
+  if (latencyMode(codec)) return exportInMode(codec, { clips, recipe, destination, signal, onProgress });
 
   // Mediabunny applies these in the same order as the editor: rotate, mirror, crop, resize.
   const conversion = await Conversion.init({
@@ -57,7 +61,7 @@ export const exportWithWebCodecs: RunExport = async ({ clips, recipe, destinatio
       fit: 'fill',
       frameRate: frameRate ?? undefined,
       codec,
-      quality: new Quality(quality),
+      quality: videoQuality(quality),
       // Copying compressed video can only start on a key frame; encoding makes the trim exact.
       forceTranscode: true,
     },
@@ -76,9 +80,96 @@ export const exportWithWebCodecs: RunExport = async ({ clips, recipe, destinatio
   conversion.onProgress = onProgress;
   await conversion.execute();
   // Sound removed on purpose needs no warning.
-  if (removeSound) return [];
-  return lost.filter(({ track }) => track.type === 'audio').map(({ reason }) => lostAudioWarning(reason));
+  return removeSound ? [] : lostAudio(lost);
 };
+
+type ModeRequest = Omit<ExportRequest, 'onStatus'>;
+
+/**
+ * The same, with the encoder in the mode that `latencyMode` asks for. Conversion can't pass that on, so it only does the
+ * sound here, which it copies as it is when it can.
+ */
+async function exportInMode(codec: VideoCodec, { clips, recipe, destination, signal, onProgress }: ModeRequest): Promise<string[]> {
+  const { orientation, output: size, parts, frameRate, container, quality, removeSound } = recipe;
+  const { input, track, info } = clips[0]!;
+  const format = outputFormat(container, destination.streaming);
+  const output = new Output({ format, target: destination.target });
+
+  const { creationTime: _, raw, ...tags } = await input.getMetadataTags();
+  // Raw tags only make sense in the format they came from.
+  const sameFormat = (await input.getFormat()).mimeType === format.mimeType;
+  output.setMetadataTags(sameFormat ? { ...tags, raw } : tags);
+
+  const encoder = new VideoSampleSource({
+    codec,
+    quality: videoQuality(quality),
+    latencyMode: latencyMode(codec),
+    sizeChangeBehavior: 'fill',
+    transform: {
+      rotate: orientation.rotation,
+      flip: orientation.mirrored,
+      crop: cropOption(recipe),
+      width: size.width,
+      height: size.height,
+      fit: 'fill',
+      frameRate: frameRate ?? undefined,
+      // Redrawing even unchanged frames avoids pixel formats that encoders reject, such as HDR ones.
+      force: true,
+    },
+  });
+  output.addVideoTrack(encoder, { frameRate: frameRate ?? undefined });
+
+  const sound = removeSound ? null : await input.getPrimaryAudioTrack();
+  // A file can start late, or before zero, which means that the start isn't to be shown.
+  const start = parts?.[0]?.start ?? Math.max(0, await input.getFirstTimestamp(sound ? [track, sound] : [track]));
+  const end = parts?.[0]?.end;
+  const conversion = await Conversion.init({
+    input,
+    output,
+    composable: true,
+    tracks: 'primary',
+    video: { discard: true },
+    audio: { discard: removeSound },
+    trim: { start, end },
+    showWarnings: false,
+  });
+
+  const cancel = () => void conversion.cancel();
+  signal.addEventListener('abort', cancel, { once: true });
+  try {
+    signal.throwIfAborted();
+    await output.start();
+    const length = (end ?? info.duration) - start;
+    const sink = new VideoSampleSink(track);
+    const frames = joinedVideo((from, to) => sink.samples(from, to), [{ file: 0, start, end: end ?? Infinity }]);
+    for await (const frame of frames) {
+      const { timestamp } = frame;
+      try {
+        signal.throwIfAborted();
+        await encoder.add(frame);
+      } finally {
+        frame.close();
+      }
+      // Kept in step with the picture, so that the file can be written out without holding much of either back.
+      await conversion.execute({ until: timestamp });
+      onProgress(Math.min(timestamp / length, 1));
+    }
+    encoder.close();
+    await conversion.execute();
+    signal.throwIfAborted();
+    await output.finalize();
+  } catch (error) {
+    if (!signal.aborted) cancel();
+    await output.cancel().catch(() => {});
+    throw error;
+  } finally {
+    signal.removeEventListener('abort', cancel);
+  }
+  return removeSound ? [] : lostAudio(conversion.discardedTracks);
+}
+
+const lostAudio = (lost: readonly DiscardedTrack[]) =>
+  lost.filter(({ track }) => track.type === 'audio').map(({ reason }) => lostAudioWarning(reason));
 
 export function lostAudioWarning(reason: DiscardedTrack['reason']): string {
   const cause =
