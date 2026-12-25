@@ -66,6 +66,17 @@ export function vp9Limits(quality: QualityLevel, codec: VideoCodec, { width, hei
 }
 
 /**
+ * The frame rate to tell the encoder. Without it, MP4s from Firefox can start out blurry, above all when its cap on the
+ * quantizer is raised. Mediabunny's own way to pass it on also rounds the time of every frame, so that an uneven rate
+ * would stutter. undefined in other browsers, as Chromium gives 60 fps videos up to half as much when it knows.
+ */
+export function frameRateHint(rates: readonly number[], chosen: number | null, userAgent = navigator.userAgent): number | undefined {
+  if (!isFirefox(userAgent)) return undefined;
+  const known = [chosen ?? rates].flat().filter((rate) => rate > 0 && Number.isFinite(rate));
+  return known.length ? Math.max(...known) : undefined;
+}
+
+/**
  * Seconds between key frames. The picture gets visibly rougher at each one and takes a second or so to recover, so
  * Mediabunny's 2 seconds made it pulse. Longer gaps make players slower to seek.
  */

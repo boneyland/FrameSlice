@@ -71,6 +71,15 @@ test.describe('in Firefox', () => {
     await expect(page.locator('#engine-note')).toContainText('AV1');
   });
 
+  test('an MP4’s encoder is told the frame rate, as it can start out blurry otherwise', async ({ page }) => {
+    await open(page);
+    const { config } = await exportAs(page, 'mp4', 'medium');
+    expect(config.codec).toMatch(/^avc1/);
+    expect(config.framerate).toBeCloseTo(15, 1);
+    await page.selectOption('#rate-preset', '12');
+    expect((await exportAs(page, 'mp4', 'medium')).config.framerate).toBe(12);
+  });
+
   test('a WebM falls back to VP9 without AV1', async ({ page }) => {
     await page.addInitScript(() => {
       const isSupported = VideoEncoder.isConfigSupported.bind(VideoEncoder);
@@ -89,6 +98,7 @@ test('elsewhere an MP4 gets a bitrate that follows the quality, and a WebM a qua
   const mp4 = { low: await exportAs(page, 'mp4', 'low'), high: await exportAs(page, 'mp4', 'high') };
   for (const { config } of Object.values(mp4)) {
     expect(config.bitrateMode).toBe('variable');
+    expect(config.framerate).toBeUndefined();
     expect(config.codec).toMatch(/^avc1/);
   }
   expect(mp4.high.config.bitrate).toBeGreaterThan(mp4.low.config.bitrate!);
@@ -117,16 +127,16 @@ for (const [browser, userAgent] of [['Firefox', FIREFOX], ['Chromium', undefined
   test.describe(`in ${browser}`, () => {
     if (userAgent) test.use({ userAgent });
 
-    test('a WebM keeps its length and frames, whole or trimmed', async ({ page }) => {
+    for (const container of ['webm', 'mp4'] as const) test(`a ${container} keeps its length and frames, whole or trimmed`, async ({ page }) => {
       await open(page);
       const source = await page.evaluate(async () => window.factsOf(await (await fetch('/tests/browser/clips/a.webm')).blob()));
-      const whole = await exportAs(page, 'webm', 'medium');
+      const whole = await exportAs(page, container, 'medium');
       expect(whole.facts).toMatchObject({ frames: source.frames, sound: source.sound, start: 0 });
       expect(whole.facts.duration).toBeCloseTo(source.duration, 1);
 
       await page.fill('#trim-start-time', '1');
       await page.press('#trim-start-time', 'Enter');
-      const trimmed = await exportAs(page, 'webm', 'medium');
+      const trimmed = await exportAs(page, container, 'medium');
       expect(trimmed.facts.start).toBe(0);
       expect(trimmed.facts.frames).toBe(source.frames - 15);
       expect(trimmed.facts.duration).toBeCloseTo(source.duration - 1, 1);

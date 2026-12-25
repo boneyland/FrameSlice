@@ -8,7 +8,7 @@ The aim is that a quality level gives similar quality and size as MP4 and as Web
 
 | | Chromium | Firefox |
 |---|---|---|
-| MP4 | H.264, variable bitrate | H.264, variable bitrate |
+| MP4 | H.264, variable bitrate | H.264, variable bitrate, told the frame rate |
 | WebM | VP9, fixed quantizer with a limit | AV1 in realtime mode, variable bitrate. VP9 if there's no AV1 |
 | Key frames | Every 5 seconds | Every 5 seconds |
 
@@ -101,6 +101,20 @@ AV1 in quality mode didn't finish within the time allowed. Mediabunny encodes a 
 
 AV1 gets 1.5 times Mediabunny's bitrate for it, which is what VP9 would get. Mediabunny's own number was too little for realtime mode. With the default cap it changes little, as complex videos are over it anyway. It matters more once the cap is raised.
 
+### MP4: telling the encoder the frame rate
+
+Without it, MP4s start out blurry, for up to about half a second. The cap mostly hides this, as it doesn't let the encoder go that rough. With the cap at 63 (see below) it's plain to see. SSIM of the first frame, and Mbps of the first 3 seconds, at Medium:
+
+| Clip | Cap 63, not told | Cap 63, told | Cap 35, not told | Cap 35, told |
+|---|---|---|---|---|
+| `pan` | 0.771 / 1.1 | 0.893 / 2.4 | 0.870 / 2.1 | 0.893 / 2.4 |
+| `moderate` | 0.918 / 2.0 | 0.955 / 3.3 | 0.953 / 3.2 | 0.955 / 3.3 |
+| `60fps` | 0.918 / 2.2 | 0.951 / 3.2 | 0.953 / 3.9 | 0.953 / 3.9 |
+
+- **The bitrate doesn't have to follow the frame rate for this.** A pan at 15, 30 and 60 fps started at 0.918, 0.893 and 0.889, and came to 0.905, 0.893 and 0.897 overall. At 60 fps, twice the bitrate gave 0.911 for twice the size.
+- **WebM isn't affected.** AV1 gave the same file either way.
+- **Frame times stay as they are.** `frameRateHint` goes straight into the encoder's settings, as Mediabunny's own option also rounds frame times to the rate. Conversion can't do that, so these exports go frame by frame too.
+
 ### If Mozilla raises the cap
 
 People can already raise it with `media.ffmpeg.encoder.quantizer-max` in `about:config`, and `--qmax` does so in the benchmark. At Medium:
@@ -112,10 +126,9 @@ People can already raise it with `media.ffmpeg.encoder.quantizer-max` in `about:
 | `complex`, AV1 now | 15.7 | not measured | 1.9 |
 
 - WebM then follows its bitrate, so complex videos get much smaller and rougher.
-- **MP4s start out blurry**, for up to about half a second, because the encoder isn't told the frame rate. Telling it fixed this. With the default cap it made next to no difference.
 - Dips at key frames get deeper.
 
-Then check whether the quality levels still suit, whether AV1 is still better than VP9, and whether MP4 needs the frame rate.
+The MP4 numbers are from before the encoder was told the frame rate. Then check whether the quality levels still suit, and whether AV1 is still better than VP9.
 
 ## Both: key frames 5 seconds apart
 
@@ -130,7 +143,7 @@ Each dip is as deep as before, but there are fewer. Players may be a little slow
 
 ## Decided against
 
-- **Passing the frame rate every time.** At 30 fps it changes next to nothing. At 60 fps, Chromium seems to assume 30 without it, so videos get up to twice the bitrate, which they need, as Mediabunny's formula ignores the frame rate. With it, a 60 fps MP4 went from 6.7 to 5.5 Mbps, and from 0.896 to 0.882. Mediabunny also rounds frame times to the rate, which could make videos with an uneven one stutter. It's only passed when somebody chooses a frame rate.
+- **Telling Chromium the frame rate.** At 30 fps it changes next to nothing. At 60 fps, Chromium seems to assume 30 without it, so videos get up to twice the bitrate, which they need, as Mediabunny's formula ignores the frame rate. With it, a 60 fps MP4 went from 6.7 to 5.5 Mbps, and from 0.896 to 0.882. Chromium's MP4s don't start out blurry. It's only told when somebody chooses a frame rate.
 - **CRF through the built-in FFmpeg, as a choice.** It would give steady quality, but needs a download of about 35 MB and should be much slower. The FFmpeg command in the app uses CRF already.
 - **Making the FFmpeg command match the browser.** The encoders differ, so the files would too, and the command is there for its higher quality.
 
