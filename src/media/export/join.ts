@@ -16,7 +16,7 @@ import type { Recipe } from '../../core/ffmpeg-command';
 import { fitInside } from '../../core/geometry';
 import { totalLength, type Cut } from '../../core/parts';
 import type { Clip } from '../clip';
-import { latencyMode, videoQuality } from './encoding';
+import { KEY_FRAME_INTERVAL, latencyMode, videoQuality } from './encoding';
 import { convertedAudio, joinedAudio, joinedVideo, type AudioShape } from './retime';
 import { ExportError, type RunExport } from './types';
 import { cropOption, lostAudioWarning, outputFormat, pickCodec } from './webcodecs';
@@ -43,7 +43,8 @@ export const joinWithWebCodecs: RunExport = async ({ clips, recipe, destination,
   // One encoder for all the parts, so frame rate changes run smoothly across the joins.
   const encoder = new VideoSampleSource({
     codec,
-    quality: videoQuality(quality),
+    quality: videoQuality(quality, codec),
+    keyFrameInterval: KEY_FRAME_INTERVAL,
     latencyMode: latencyMode(codec),
     sizeChangeBehavior: 'fill',
     transform: {

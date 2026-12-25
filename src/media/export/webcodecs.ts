@@ -1,6 +1,6 @@
 import {
+  canEncodeVideo,
   Conversion,
-  getFirstEncodableVideoCodec,
   Mp4OutputFormat,
   Output,
   VideoSampleSink,
@@ -10,7 +10,7 @@ import {
   type VideoCodec,
 } from 'mediabunny';
 import type { Container, Recipe } from '../../core/ffmpeg-command';
-import { codecOrder, latencyMode, videoQuality } from './encoding';
+import { codecOrder, KEY_FRAME_INTERVAL, latencyMode, videoQuality } from './encoding';
 import { joinedVideo } from './retime';
 import { ExportError, type ExportRequest, type RunExport } from './types';
 
@@ -30,7 +30,10 @@ export async function pickCodec({ container, output, quality }: Recipe): Promise
   // Browsers have no encoder for animated WebP.
   if (container === 'webp' || typeof VideoEncoder === 'undefined') return null;
   const codecs = codecOrder(container, outputFormat(container, false).getSupportedVideoCodecs());
-  return getFirstEncodableVideoCodec(codecs, { ...output, quality: videoQuality(quality) });
+  for (const codec of codecs) {
+    if (await canEncodeVideo(codec, { ...output, quality: videoQuality(quality, codec) })) return codec;
+  }
+  return null;
 }
 
 /** The crop as Mediabunny wants it, or undefined when the whole picture is kept. */
@@ -62,7 +65,8 @@ export const exportWithWebCodecs: RunExport = async ({ clips, recipe, destinatio
       fit: 'fill',
       frameRate: frameRate ?? undefined,
       codec,
-      quality: videoQuality(quality),
+      quality: videoQuality(quality, codec),
+      keyFrameInterval: KEY_FRAME_INTERVAL,
       // Copying compressed video can only start on a key frame; encoding makes the trim exact.
       forceTranscode: true,
     },
@@ -103,7 +107,8 @@ async function exportInMode(codec: VideoCodec, { clips, recipe, destination, sig
 
   const encoder = new VideoSampleSource({
     codec,
-    quality: videoQuality(quality),
+    quality: videoQuality(quality, codec),
+    keyFrameInterval: KEY_FRAME_INTERVAL,
     latencyMode: latencyMode(codec),
     sizeChangeBehavior: 'fill',
     transform: {

@@ -6,11 +6,15 @@ const FIREFOX = 'Mozilla/5.0 (X11; Linux x86_64; rv:163.0) Gecko/20100101 Firefo
 /** What the encoder was asked for, and what came out. */
 async function exportAs(page: Page, container: 'webm' | 'mp4', quality: string) {
   const seen = await page.evaluateHandle(() => {
-    const seen: { config?: VideoEncoderConfig; file?: Blob } = {};
-    const { configure } = VideoEncoder.prototype;
+    const seen: { config?: VideoEncoderConfig; keyFrames: number[]; file?: Blob } = { keyFrames: [] };
+    const { configure, encode } = VideoEncoder.prototype;
     VideoEncoder.prototype.configure = function (config) {
       seen.config = config;
       return configure.call(this, config);
+    };
+    VideoEncoder.prototype.encode = function (frame, options) {
+      if (options?.keyFrame) seen.keyFrames.push(frame.timestamp / 1e6);
+      return encode.call(this, frame, options);
     };
     const makeUrl = URL.createObjectURL;
     URL.createObjectURL = (object) => {
@@ -23,7 +27,7 @@ async function exportAs(page: Page, container: 'webm' | 'mp4', quality: string) 
   await page.selectOption('#quality', quality);
   await page.click('#export');
   await expect(page.locator('#export-status')).toContainText('Saved', { timeout: 15_000 });
-  return seen.evaluate(async ({ config, file }) => ({ config: config!, facts: await window.factsOf(file!) }));
+  return seen.evaluate(async ({ config, keyFrames, file }) => ({ config: config!, keyFrames, facts: await window.factsOf(file!) }));
 }
 
 type Facts = { frames: number; sound: number | null; start: number; duration: number };
@@ -99,10 +103,21 @@ test('elsewhere both formats get a bitrate that follows the quality', async ({ p
     const low = await exportAs(page, container, 'low');
     const high = await exportAs(page, container, 'high');
     for (const { config } of [low, high]) {
-      expect(config.bitrateMode).toBe('variable');
+      // Chromium's VP9 encoder goes far over a variable bitrate on some videos.
+      expect(config.bitrateMode).toBe(container === 'webm' ? 'constant' : 'variable');
       expect(config.latencyMode).toBeUndefined();
       expect(config.codec).toMatch(container === 'webm' ? /^vp09/ : /^avc1/);
     }
     expect(high.config.bitrate).toBeGreaterThan(low.config.bitrate!);
+  }
+});
+
+test('key frames are at least 5 seconds apart, as quality dips at each', async ({ page }) => {
+  await open(page);
+  for (const container of ['webm', 'mp4'] as const) {
+    const { keyFrames, facts } = await exportAs(page, container, 'medium');
+    expect(facts.duration).toBeGreaterThan(2);
+    // The first frame can be encoded twice, as Mediabunny tries it out.
+    expect(Math.max(...keyFrames)).toBe(0);
   }
 });
