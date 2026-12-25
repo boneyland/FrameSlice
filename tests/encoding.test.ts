@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { codecOrder, keepsHdr, latencyMode, vp9Limits } from '../src/media/export/encoding';
+import { codecOrder, frameRateHint, keepsHdr, latencyMode, vp9Limits } from '../src/media/export/encoding';
 
 const firefox = 'Mozilla/5.0 (X11; Linux x86_64; rv:163.0) Gecko/20100101 Firefox/163.0';
 const chrome = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/157.0.0.0 Safari/537.36';
@@ -18,6 +18,23 @@ describe('keepsHdr', () => {
   it('is false only in Firefox', () => {
     expect(keepsHdr(firefox)).toBe(false);
     expect(keepsHdr(chrome)).toBe(true);
+  });
+});
+
+describe('frameRateHint', () => {
+  it('is only for Firefox', () => {
+    expect(frameRateHint([30], null, firefox)).toBe(30);
+    expect(frameRateHint([30], null, chrome)).toBeUndefined();
+  });
+
+  it('is the chosen rate, or else the highest of the files', () => {
+    expect(frameRateHint([24, 60], null, firefox)).toBe(60);
+    expect(frameRateHint([24, 60], 15, firefox)).toBe(15);
+  });
+
+  it('leaves out rates that encoders reject, such as that of a single frame', () => {
+    for (const rate of [0, NaN, Infinity]) expect(frameRateHint([rate], null, firefox)).toBeUndefined();
+    expect(frameRateHint([NaN, 25], null, firefox)).toBe(25);
   });
 });
 

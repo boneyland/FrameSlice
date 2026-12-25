@@ -188,7 +188,7 @@ function mountEngineNote(clips: ReadonlyMap<SourceInfo, Clip>, editor: Editor, s
     const { container, output, quality } = recipe;
     const length = recipe.parts ? totalLength(recipe.parts) : editor.duration;
     const long = container === 'webp' && length > LONG_ANIMATION;
-    const key = `${container} ${long} ${output.width}x${output.height} ${quality} ${canReadAll(used)} ${openInputs(recipe)}`;
+    const key = `${container} ${long} ${output.width}x${output.height} ${quality} ${canReadAll(used)} ${openInputs(recipe)} ${recipe.frameRate}`;
     if (key === shown) return;
     shown = key;
     const engine = await chooseEngine(used, recipe);

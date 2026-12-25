@@ -13,7 +13,7 @@ import {
 } from 'mediabunny';
 import type { Container, Recipe } from '../../core/ffmpeg-command';
 import type { Clip } from '../clip';
-import { codecOrder, KEY_FRAME_INTERVAL, latencyMode, videoQuality, vp9Limits } from './encoding';
+import { codecOrder, frameRateHint, KEY_FRAME_INTERVAL, latencyMode, videoQuality, vp9Limits } from './encoding';
 import { QuantizerLimiter } from './limiter';
 import { joinedVideo } from './retime';
 import { ExportError, type ExportRequest, type RunExport } from './types';
@@ -30,13 +30,14 @@ export function outputFormat(container: Container, streaming: boolean) {
 }
 
 /** The codec this browser would use, or null when it can't produce this container at this size and quality. */
-export async function pickCodec({ container, output, quality }: Recipe): Promise<VideoCodec | null> {
+export async function pickCodec(recipe: Recipe): Promise<VideoCodec | null> {
+  const { container, output, quality } = recipe;
   // Browsers have no encoder for animated WebP.
   if (container === 'webp' || typeof VideoEncoder === 'undefined') return null;
   const codecs = codecOrder(container, outputFormat(container, false).getSupportedVideoCodecs());
   for (const codec of codecs) {
     // In the mode it will run in, as Firefox tries out a frame, which takes long in AV1's default mode.
-    const options = { ...output, quality: videoQuality(quality, codec, output), latencyMode: latencyMode(codec) };
+    const options = { ...output, quality: videoQuality(quality, codec, output), latencyMode: latencyMode(codec), frameRate: rateHint(recipe) };
     if (await canEncodeVideo(codec, options)) return codec;
   }
   return null;
@@ -54,7 +55,8 @@ export const exportWithWebCodecs: RunExport = async ({ clips, recipe, destinatio
   const codec = await pickCodec(recipe);
   if (!codec) throw new ExportError('Your browser can’t encode this format at this size.');
   // Conversion also leaves what's under see-through parts visible, unless there are edits.
-  if (latencyMode(codec) || vp9Limits(quality, codec, size) || (await clips[0]!.track.canBeTransparent())) {
+  const special = latencyMode(codec) || vp9Limits(quality, codec, size) || rateHint(recipe);
+  if (special || (await clips[0]!.track.canBeTransparent())) {
     return exportFrames(codec, { clips, recipe, destination, signal, onProgress });
   }
 
@@ -97,6 +99,8 @@ export const exportWithWebCodecs: RunExport = async ({ clips, recipe, destinatio
   return removeSound ? [] : lostAudio(lost);
 };
 
+const rateHint = ({ inputs, frameRate }: Recipe) => frameRateHint(inputs.map((input) => input.frameRate), frameRate);
+
 type FramesRequest = Omit<ExportRequest, 'onStatus'>;
 
 /**
@@ -107,6 +111,7 @@ export function frameEncoder(codec: VideoCodec, recipe: Recipe, redraw = true) {
   const { orientation, output: size, frameRate, quality } = recipe;
   const limits = vp9Limits(quality, codec, size);
   const limiter = limits && new QuantizerLimiter(limits);
+  const hint = rateHint(recipe);
   const source = new VideoSampleSource({
     codec,
     quality: videoQuality(quality, codec, size),
@@ -134,6 +139,10 @@ export function frameEncoder(codec: VideoCodec, recipe: Recipe, redraw = true) {
           return frame;
         },
       }),
+    },
+    // The encoder gets this same object.
+    onEncoderConfig: (config) => {
+      if (hint) config.framerate = hint;
     },
     // Not counted as they're added, as changing the frame rate can repeat or drop some.
     onEncodedSample: () => limiter?.sent(),
@@ -163,7 +172,7 @@ export async function needsRedraw(codec: VideoCodec, { track, info }: Clip, reci
   const frame = await new VideoSampleSink(track).getSample(await track.getFirstTimestamp());
   if (!frame) return true;
   const encoder = frameEncoder(codec, recipe, false);
-  const output = new Output({ format: new WebMOutputFormat(), target: new NullTarget() });
+  const output = new Output({ format: outputFormat(recipe.container, true), target: new NullTarget() });
   output.addVideoTrack(encoder.source);
   try {
     await output.start();
