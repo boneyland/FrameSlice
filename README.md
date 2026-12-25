@@ -157,14 +157,15 @@ src/ui/             One module per part of the screen
 src/styles/         One stylesheet per part of the screen
 tests/              Unit tests, mostly for core and state
 tests/browser/      Tests of the interface in a browser
-docs/               Backlog, designs and plans
+scripts/encoding/   Measures the size and quality of exports
+docs/               Backlog, designs, plans and how exports are encoded
 ```
 
-In WebCodecs, the picture quality setting maps to a bitrate, which also depends on the codec and the exported resolution (total number of pixels). In FFmpeg, it maps to a CRF. The same setting gives similar, not identical, results in each. It doesn't affect sound.
+In WebCodecs, the picture quality setting maps to a bitrate, which also depends on the codec and the exported resolution (total number of pixels). For WebM in Chromium, it maps to a quantizer, which rises while a video runs over that bitrate. In FFmpeg, it maps to a CRF. The same setting gives similar, not identical, results in each. It doesn't affect sound.
 
-In Firefox, WebM uses AV1 where it can, and VP9 otherwise (`src/media/export/encoding.ts`). Firefox's VP9 encoder goes far over its bitrate on complex videos, and AV1 does so much less. Both run in realtime mode, as the default is much slower. Some older players can't open AV1.
+In Firefox, WebM uses AV1 where it can, and VP9 otherwise. Some older players can't open AV1. Complex videos can still come out larger as WebM than as MP4 there.
 
-In Chromium, WebM uses a fixed quantizer rather than a bitrate, which `src/media/export/limiter.ts` raises while a video runs over the bitrate for its quality. Chromium's own ways of keeping to a bitrate either go far over it or waste it on simple videos. Very complex videos still go over, rather than look too rough. Key frames are 5 seconds apart in browser exports, because the picture gets rougher at each one.
+[docs/encoding.md](docs/encoding.md) has the reasons, the measurements and what else was tried.
 
 The file format and picture quality are remembered in the browser's local storage for the next video or visit.
 
