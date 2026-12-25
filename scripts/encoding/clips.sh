@@ -5,6 +5,10 @@ set -eu
 folder=${1:?Name a folder for the clips}
 mkdir -p "$folder"
 cd "$folder"
+scratch=$(mktemp -d)
+trap 'rm -rf "$scratch"' EXIT
+# Some shells skip EXIT when a signal stops them.
+trap 'exit 1' HUP INT TERM
 
 encode() { # name, then FFmpeg's inputs and filters
   name=$1; shift
@@ -19,6 +23,5 @@ encode complex -f lavfi -i "$zoom" -t 4 -vf "hue=s=2,noise=alls=12:allf=t"
 encode 60fps -i moderate.mp4 -vf "setpts=N/60/TB" -r 60
 
 # A slow pan over a detailed picture, which shows best how quality dips at key frames.
-ffmpeg -v error -y -f lavfi -i "$zoom" -ss 3 -frames:v 1 -vf "hue=s=2,noise=alls=12:allf=t,hqdn3d=8,scale=2304:1296" still.png
-encode pan -loop 1 -framerate 30 -t 9 -i still.png -vf "crop=1920:1080:x=n:y=n/2,noise=alls=3:allf=t"
-rm still.png
+ffmpeg -v error -y -f lavfi -i "$zoom" -ss 3 -frames:v 1 -vf "hue=s=2,noise=alls=12:allf=t,hqdn3d=8,scale=2304:1296" "$scratch/still.png"
+encode pan -loop 1 -framerate 30 -t 9 -i "$scratch/still.png" -vf "crop=1920:1080:x=n:y=n/2,noise=alls=3:allf=t"

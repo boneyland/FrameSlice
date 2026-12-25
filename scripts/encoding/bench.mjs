@@ -13,6 +13,7 @@ import { execFile, spawn } from 'node:child_process';
 import { createReadStream, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
+import { setTimeout } from 'node:timers/promises';
 import { parseArgs, promisify } from 'node:util';
 import { createServer } from 'vite';
 
@@ -27,6 +28,13 @@ const { values, positionals } = parseArgs({
 const browser = process.env.BROWSER;
 if (!browser || positionals.length === 0) throw new Error('Set BROWSER to a browser’s path, and name some clips.');
 
+const run = promisify(execFile);
+// Before the exports, as they take minutes.
+await run('ffmpeg', ['-version']).catch((error) => {
+  console.error(`Couldn’t run FFmpeg: ${error.message}`);
+  process.exit(1);
+});
+
 const clips = positionals.map((path) => resolve(path));
 const jobs = clips.flatMap((_, clip) =>
   values.quality.split(',').flatMap((quality) => values.container.split(',').map((container) => ({ clip, quality, container }))),
@@ -35,6 +43,35 @@ const folder = mkdtempSync(join(tmpdir(), 'encoding-'));
 /** Long enough for slow computers. A browser that hangs shouldn't run forever. */
 const SECONDS_PER_JOB = 60;
 const MIN_FREE_MB = 2000;
+
+let child;
+/** Signals all of the browser's processes; 0 only checks for them. Returns whether there were any. */
+function signalBrowser(signal) {
+  if (!child?.pid) return false;
+  try {
+    return process.kill(-child.pid, signal);
+  } catch {
+    return false;
+  }
+}
+/** Asks first, as Flatpak runs some of its processes outside the group, and only a browser that closes itself ends those. */
+async function stopBrowser() {
+  signalBrowser('SIGTERM');
+  for (let i = 0; i < 20 && signalBrowser(0); i++) await setTimeout(100);
+  signalBrowser('SIGKILL');
+}
+const removeFolder = () => rmSync(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+// The browser doesn't get these itself, as it's in a group of its own.
+for (const [signal, code] of [['SIGINT', 130], ['SIGTERM', 143], ['SIGHUP', 129]]) {
+  process.once(signal, async () => {
+    try {
+      await stopBrowser();
+      removeFolder();
+    } finally {
+      process.exit(code);
+    }
+  });
+}
 
 const page = `<!doctype html><script type="module">
 import { BufferTarget } from 'mediabunny';
@@ -59,7 +96,7 @@ for (const [i, { clip: index, quality, container }] of ${JSON.stringify(jobs)}.e
     });
     const seconds = (performance.now() - start) / 1000;
     await post('file/' + i, target.buffer);
-    await post('result', JSON.stringify({ i, codec, seconds, megabits: (target.buffer.byteLength * 8) / clip.info.duration / 1e6 }));
+    await post('result', JSON.stringify({ i, codec, seconds, frameRate: clip.info.frameRate, megabits: (target.buffer.byteLength * 8) / clip.info.duration / 1e6 }));
     clip.dispose();
   } catch (error) {
     await post('result', JSON.stringify({ i, error: String(error) }));
@@ -103,44 +140,52 @@ const args = isFirefox
   ? ['--headless', '--no-remote', '--profile', profile, url]
   : ['--headless=new', '--no-first-run', `--user-data-dir=${profile}`, url];
 // A group of its own, so that all of the browser's processes stop with it.
-const child = spawn(browser, args, { detached: true, stdio: 'ignore' });
+child = spawn(browser, args, { detached: true, stdio: 'ignore' });
 child.on('error', (error) => (console.error(error.message), finish()));
-const timeout = setTimeout(() => (console.error('Took too long.'), finish()), jobs.length * SECONDS_PER_JOB * 1000);
+/** Some launchers stop once the browser runs, so this goes by the whole group. */
+const hasStopped = () => (child.exitCode !== null || child.signalCode !== null) && !signalBrowser(0);
+const timeout = globalThis.setTimeout(() => (console.error('Took too long.'), finish()), jobs.length * SECONDS_PER_JOB * 1000);
 const watchdog = setInterval(() => {
+  if (hasStopped()) return console.error('The browser stopped early.'), finish();
   if (!existsSync('/proc/meminfo')) return;
   const free = Number(/MemAvailable:\s+(\d+)/.exec(readFileSync('/proc/meminfo', 'utf8'))[1]) / 1024;
-  if (free < MIN_FREE_MB) (console.error('Stopped, as memory ran low.'), finish());
+  if (free >= MIN_FREE_MB) return;
+  console.error('Stopped, as memory ran low.');
+  // Without asking first, as every moment counts.
+  signalBrowser('SIGKILL');
+  finish();
 }, 500);
 await finished;
 clearTimeout(timeout);
 clearInterval(watchdog);
-try {
-  process.kill(-child.pid, 'SIGKILL');
-} catch {
-  // It had already stopped.
-}
+await stopBrowser();
 await server.close();
 
-const run = promisify(execFile);
 /** Frames are matched by number, since containers round their times differently. */
-async function quality(file, clip) {
+async function quality(file, clip, frameRate) {
   const count = '[0:v]settb=1/30,setpts=N[a];[1:v]settb=1/30,setpts=N[b];[a][b]ssim=stats_file=-';
   const { stdout } = await run('ffmpeg', ['-v', 'error', '-threads', '4', '-i', file, '-i', clip, '-lavfi', count, '-f', 'null', '-'], { maxBuffer: 1 << 26 });
   const frames = [...stdout.matchAll(/All:([\d.]+)/g)].map(([, value]) => Number(value));
-  const later = frames.slice(30);
+  const later = frames.slice(Math.round(frameRate));
   return { mean: frames.reduce((a, b) => a + b, 0) / frames.length, worst: later.length ? Math.min(...later) : NaN };
 }
 
 const table = [];
-for (const { i, codec, seconds, megabits, error } of results) {
+for (const { i, codec, seconds, frameRate, megabits, error } of results) {
   const { clip, quality: level, container } = jobs[i];
   const row = { clip: basename(clips[clip], '.mp4'), quality: level, container };
-  if (error) table.push({ ...row, error });
-  else {
-    const { mean, worst } = await quality(join(folder, `${i}`), clips[clip]);
-    table.push({ ...row, codec, Mbps: +megabits.toFixed(2), seconds: +seconds.toFixed(1), SSIM: +mean.toFixed(3), worst: +worst.toFixed(3) });
+  if (error) {
+    table.push({ ...row, error });
+    continue;
+  }
+  const facts = { ...row, codec, Mbps: +megabits.toFixed(2), seconds: +seconds.toFixed(1) };
+  try {
+    const { mean, worst } = await quality(join(folder, `${i}`), clips[clip], frameRate);
+    table.push({ ...facts, SSIM: +mean.toFixed(3), worst: +worst.toFixed(3) });
+  } catch (error) {
+    table.push({ ...facts, error: `No quality: ${error.stderr?.trim().split('\n')[0] || error.message}` });
   }
 }
 console.table(table);
-rmSync(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
-process.exit(results.length === jobs.length ? 0 : 1);
+removeFolder();
+process.exit(table.length === jobs.length && table.every(({ error }) => !error) ? 0 : 1);
