@@ -14,8 +14,8 @@ export const keepsHdr = (userAgent = navigator.userAgent) => !isFirefox(userAgen
 /** 0 in other browsers. */
 const chromiumVersion = (userAgent: string) => Number(/Chrome\/(\d+)/.exec(userAgent)?.[1] ?? 0);
 
-/** Mediabunny's own numbers for these levels. */
-const levels: Record<QualityLevel, number> = { low: 0.25, medium: 0.5, high: 0.75, 'very-high': 1 };
+/** Mediabunny's own numbers for these levels, except that it has no very low one. That's one more step down. */
+const levels: Record<QualityLevel, number> = { 'very-low': 0, low: 0.25, medium: 0.5, high: 0.75, 'very-high': 1 };
 
 /** Raises a level enough for a bitrate 1.5 times as high. */
 const HALF_MORE = 0.16;
@@ -37,6 +37,7 @@ export function videoQuality(quality: QualityLevel, codec: VideoCodec, size: Siz
 
 /** The quantizers are Mediabunny's for these levels. So are the bitrates, in Mbps at 1080p. */
 const vp9: Record<QualityLevel, { quantizer: number; megabits: number }> = {
+  'very-low': { quantizer: 208, megabits: 0.54 },
   low: { quantizer: 176, megabits: 1.02 },
   medium: { quantizer: 144, megabits: 1.94 },
   high: { quantizer: 112, megabits: 3.67 },
@@ -45,6 +46,8 @@ const vp9: Record<QualityLevel, { quantizer: number; megabits: number }> = {
 
 /** Rougher than this looks bad. A very complex video then takes about as much as in H.264, which goes over as well. */
 const HIGHEST = 215;
+/** Very low starts near that, so it would hardly differ from low on complex videos. */
+const HIGHEST_VERY_LOW = 230;
 
 /**
  * For Chromium's VP9 encoder, whose own ways of keeping to a bitrate don't suit all videos. A variable one can go to three
@@ -60,7 +63,7 @@ export function vp9Limits(quality: QualityLevel, codec: VideoCodec, { width, hei
   const { quantizer, megabits } = vp9[quality];
   return {
     quantizer: Math.round(quantizer * scale),
-    highest: Math.round(HIGHEST * scale),
+    highest: Math.round((quality === 'very-low' ? HIGHEST_VERY_LOW : HIGHEST) * scale),
     bitrate: Math.round(megabits * 1e6 * ((width * height) / (1920 * 1080)) ** 0.95),
   };
 }

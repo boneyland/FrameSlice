@@ -58,6 +58,12 @@ describe('vp9Limits', () => {
     expect(vp9Limits('medium', 'vp9', size, firefox)).toBeNull();
   });
 
+  it('starts higher and may go higher at very low quality', () => {
+    expect(vp9Limits('very-low', 'vp9', size, chrome)).toEqual({ quantizer: 208, highest: 230, bitrate: 540_000 });
+    const older = chrome.replace('Chrome/157', 'Chrome/144');
+    expect(vp9Limits('very-low', 'vp9', size, older)!.highest).toBeLessThanOrEqual(63);
+  });
+
   it('uses the smaller scale of older versions', () => {
     const older = chrome.replace('Chrome/157', 'Chrome/144');
     expect(vp9Limits('medium', 'vp9', size, older)).toMatchObject({ quantizer: 36, highest: 54 });

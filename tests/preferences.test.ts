@@ -14,8 +14,8 @@ describe('preferences', () => {
 
   it('come back as saved', () => {
     expect(loadPreferences()).toEqual({});
-    savePreferences({ container: 'webm', quality: 'low' });
-    expect(loadPreferences()).toEqual({ container: 'webm', quality: 'low' });
+    savePreferences({ container: 'webm', quality: 'very-low' });
+    expect(loadPreferences()).toEqual({ container: 'webm', quality: 'very-low' });
   });
   it('ignore anything invalid', () => {
     stored = '{"container":"avi","quality":"low"}';

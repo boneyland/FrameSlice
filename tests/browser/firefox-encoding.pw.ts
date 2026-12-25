@@ -95,20 +95,22 @@ test.describe('in Firefox', () => {
 
 test('elsewhere an MP4 gets a bitrate that follows the quality, and a WebM a quantizer that does', async ({ page }) => {
   await open(page);
-  const mp4 = { low: await exportAs(page, 'mp4', 'low'), high: await exportAs(page, 'mp4', 'high') };
+  const mp4 = { lowest: await exportAs(page, 'mp4', 'very-low'), low: await exportAs(page, 'mp4', 'low'), high: await exportAs(page, 'mp4', 'high') };
   for (const { config } of Object.values(mp4)) {
     expect(config.bitrateMode).toBe('variable');
     expect(config.framerate).toBeUndefined();
     expect(config.codec).toMatch(/^avc1/);
   }
   expect(mp4.high.config.bitrate).toBeGreaterThan(mp4.low.config.bitrate!);
+  expect(mp4.low.config.bitrate).toBeGreaterThan(mp4.lowest.config.bitrate!);
 
-  const webm = { low: await exportAs(page, 'webm', 'low'), high: await exportAs(page, 'webm', 'high') };
+  const webm = { lowest: await exportAs(page, 'webm', 'very-low'), low: await exportAs(page, 'webm', 'low'), high: await exportAs(page, 'webm', 'high') };
   for (const { config } of Object.values(webm)) {
     expect(config.bitrateMode).toBe('quantizer');
     expect(config.latencyMode).toBeUndefined();
     expect(config.codec).toMatch(/^vp09/);
   }
+  expect(webm.lowest.quantizers[0]).toBe(208);
   expect(webm.low.quantizers[0]).toBe(176);
   expect(webm.high.quantizers[0]).toBe(112);
 });
