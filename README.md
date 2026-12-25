@@ -164,7 +164,7 @@ In WebCodecs, the picture quality setting maps to a bitrate, which also depends 
 
 In Firefox, WebM uses AV1 where it can, and VP9 otherwise (`src/media/export/encoding.ts`). Firefox's VP9 encoder goes far over its bitrate on complex videos, and AV1 does so much less. Both run in realtime mode, as the default is much slower. Some older players can't open AV1.
 
-In Chromium, WebM uses a constant bitrate, because its VP9 encoder goes far over a variable one on some videos. Very simple videos can therefore come out larger as WebM than as MP4. Key frames are 5 seconds apart in browser exports, because the picture gets rougher at each one.
+In Chromium, WebM uses a fixed quantizer rather than a bitrate, which `src/media/export/limiter.ts` raises while a video runs over the bitrate for its quality. Chromium's own ways of keeping to a bitrate either go far over it or waste it on simple videos. Very complex videos still go over, rather than look too rough. Key frames are 5 seconds apart in browser exports, because the picture gets rougher at each one.
 
 The file format and picture quality are remembered in the browser's local storage for the next video or visit.
 

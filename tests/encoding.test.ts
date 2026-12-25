@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { codecOrder, latencyMode } from '../src/media/export/encoding';
+import { codecOrder, latencyMode, vp9Limits } from '../src/media/export/encoding';
 
 const firefox = 'Mozilla/5.0 (X11; Linux x86_64; rv:163.0) Gecko/20100101 Firefox/163.0';
 const chrome = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/157.0.0.0 Safari/537.36';
@@ -22,5 +22,25 @@ describe('codecOrder', () => {
 
   it('leaves MP4 alone', () => {
     expect(codecOrder('mp4', ['avc', 'hevc', 'vp9', 'av1'], firefox)).toEqual(['avc', 'hevc', 'vp9', 'av1']);
+  });
+});
+
+describe('vp9Limits', () => {
+  const size = { width: 1920, height: 1080 };
+
+  it('is only for VP9 in Chromium', () => {
+    expect(vp9Limits('medium', 'vp9', size, chrome)).toEqual({ quantizer: 144, highest: 215, bitrate: 1_940_000 });
+    expect(vp9Limits('medium', 'avc', size, chrome)).toBeNull();
+    expect(vp9Limits('medium', 'vp9', size, firefox)).toBeNull();
+  });
+
+  it('uses the smaller scale of older versions', () => {
+    const older = chrome.replace('Chrome/157', 'Chrome/144');
+    expect(vp9Limits('medium', 'vp9', size, older)).toMatchObject({ quantizer: 36, highest: 54 });
+  });
+
+  it('follows the resolution', () => {
+    const { bitrate } = vp9Limits('medium', 'vp9', { width: 1280, height: 720 }, chrome)!;
+    expect(bitrate / 1_940_000).toBeCloseTo(0.46, 2);
   });
 });

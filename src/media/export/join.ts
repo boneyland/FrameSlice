@@ -7,7 +7,6 @@ import {
   QUALITY_HIGH,
   VideoSample,
   VideoSampleSink,
-  VideoSampleSource,
   type AudioCodec,
   type AudioSample,
   type OutputFormat,
@@ -16,10 +15,9 @@ import type { Recipe } from '../../core/ffmpeg-command';
 import { fitInside } from '../../core/geometry';
 import { totalLength, type Cut } from '../../core/parts';
 import type { Clip } from '../clip';
-import { KEY_FRAME_INTERVAL, latencyMode, videoQuality } from './encoding';
 import { convertedAudio, joinedAudio, joinedVideo, type AudioShape } from './retime';
 import { ExportError, type RunExport } from './types';
-import { cropOption, lostAudioWarning, outputFormat, pickCodec } from './webcodecs';
+import { frameEncoder, lostAudioWarning, outputFormat, pickCodec } from './webcodecs';
 
 /** One output track: where its samples come from, and the encoder they go to. */
 type Lane<T extends VideoSample | AudioSample = VideoSample | AudioSample> = {
@@ -30,7 +28,7 @@ type Lane<T extends VideoSample | AudioSample = VideoSample | AudioSample> = {
 
 /** Exports parts of any number of files as one video with the browser's own codecs. Mediabunny's Conversion only does one range. */
 export const joinWithWebCodecs: RunExport = async ({ clips, recipe, destination, signal, onProgress }) => {
-  const { orientation, output: size, frameRate, container, quality, removeSound } = recipe;
+  const { frameRate, container, removeSound } = recipe;
   const parts = recipe.parts ?? [{ file: 0, start: 0, end: clips[0]!.info.duration }];
   const codec = await pickCodec(recipe);
   if (!codec) throw new ExportError('Your browser can’t encode this format at this size.');
@@ -41,25 +39,8 @@ export const joinWithWebCodecs: RunExport = async ({ clips, recipe, destination,
   output.setMetadataTags(tags);
 
   // One encoder for all the parts, so frame rate changes run smoothly across the joins.
-  const encoder = new VideoSampleSource({
-    codec,
-    quality: videoQuality(quality, codec),
-    keyFrameInterval: KEY_FRAME_INTERVAL,
-    latencyMode: latencyMode(codec),
-    sizeChangeBehavior: 'fill',
-    transform: {
-      rotate: orientation.rotation,
-      flip: orientation.mirrored,
-      crop: cropOption(recipe),
-      width: size.width,
-      height: size.height,
-      fit: 'fill',
-      frameRate: frameRate ?? undefined,
-      // Redrawing even unchanged frames avoids pixel formats that encoders reject, such as HDR ones.
-      force: true,
-    },
-  });
-  output.addVideoTrack(encoder, { frameRate: frameRate ?? undefined });
+  const encoder = frameEncoder(codec, recipe);
+  output.addVideoTrack(encoder.source, { frameRate: frameRate ?? undefined });
   const readers = clips.map((clip) => frameReader(clip, recipe));
   const video: Lane<VideoSample> = {
     samples: joinedVideo((start, end, file) => readers[file]!(start, end), parts),
