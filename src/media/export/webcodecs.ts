@@ -1,16 +1,20 @@
 import {
+  canEncodeVideo,
   Conversion,
-  getFirstEncodableVideoCodec,
   Mp4OutputFormat,
+  NullTarget,
   Output,
   VideoSampleSink,
   VideoSampleSource,
+  type VideoSample,
   WebMOutputFormat,
   type DiscardedTrack,
   type VideoCodec,
 } from 'mediabunny';
 import type { Container, Recipe } from '../../core/ffmpeg-command';
-import { latencyMode, videoQuality } from './encoding';
+import type { Clip } from '../clip';
+import { codecOrder, KEY_FRAME_INTERVAL, latencyMode, videoQuality, vp9Limits } from './encoding';
+import { QuantizerLimiter } from './limiter';
 import { joinedVideo } from './retime';
 import { ExportError, type ExportRequest, type RunExport } from './types';
 
@@ -29,7 +33,13 @@ export function outputFormat(container: Container, streaming: boolean) {
 export async function pickCodec({ container, output, quality }: Recipe): Promise<VideoCodec | null> {
   // Browsers have no encoder for animated WebP.
   if (container === 'webp' || typeof VideoEncoder === 'undefined') return null;
-  return getFirstEncodableVideoCodec(outputFormat(container, false).getSupportedVideoCodecs(), { ...output, quality: videoQuality(quality) });
+  const codecs = codecOrder(container, outputFormat(container, false).getSupportedVideoCodecs());
+  for (const codec of codecs) {
+    // In the mode it will run in, as Firefox tries out a frame, which takes long in AV1's default mode.
+    const options = { ...output, quality: videoQuality(quality, codec, output), latencyMode: latencyMode(codec) };
+    if (await canEncodeVideo(codec, options)) return codec;
+  }
+  return null;
 }
 
 /** The crop as Mediabunny wants it, or undefined when the whole picture is kept. */
@@ -43,7 +53,10 @@ export const exportWithWebCodecs: RunExport = async ({ clips, recipe, destinatio
   const { orientation, output: size, parts, frameRate, container, quality, removeSound } = recipe;
   const codec = await pickCodec(recipe);
   if (!codec) throw new ExportError('Your browser can’t encode this format at this size.');
-  if (latencyMode(codec)) return exportInMode(codec, { clips, recipe, destination, signal, onProgress });
+  // Conversion also leaves what's under see-through parts visible, unless there are edits.
+  if (latencyMode(codec) || vp9Limits(quality, codec, size) || (await clips[0]!.track.canBeTransparent())) {
+    return exportFrames(codec, { clips, recipe, destination, signal, onProgress });
+  }
 
   // Mediabunny applies these in the same order as the editor: rotate, mirror, crop, resize.
   const conversion = await Conversion.init({
@@ -61,7 +74,8 @@ export const exportWithWebCodecs: RunExport = async ({ clips, recipe, destinatio
       fit: 'fill',
       frameRate: frameRate ?? undefined,
       codec,
-      quality: videoQuality(quality),
+      quality: videoQuality(quality, codec, size),
+      keyFrameInterval: KEY_FRAME_INTERVAL,
       // Copying compressed video can only start on a key frame; encoding makes the trim exact.
       forceTranscode: true,
     },
@@ -83,14 +97,93 @@ export const exportWithWebCodecs: RunExport = async ({ clips, recipe, destinatio
   return removeSound ? [] : lostAudio(lost);
 };
 
-type ModeRequest = Omit<ExportRequest, 'onStatus'>;
+type FramesRequest = Omit<ExportRequest, 'onStatus'>;
 
 /**
- * The same, with the encoder in the mode that `latencyMode` asks for. Conversion can't pass that on, so it only does the
- * sound here, which it copies as it is when it can.
+ * Encodes frames with a recipe's edits, and with settings that Conversion can't pass on. Without `redraw`, they go to the
+ * encoder as they are, for when there are no edits.
  */
-async function exportInMode(codec: VideoCodec, { clips, recipe, destination, signal, onProgress }: ModeRequest): Promise<string[]> {
-  const { orientation, output: size, parts, frameRate, container, quality, removeSound } = recipe;
+export function frameEncoder(codec: VideoCodec, recipe: Recipe, redraw = true) {
+  const { orientation, output: size, frameRate, quality } = recipe;
+  const limits = vp9Limits(quality, codec, size);
+  const limiter = limits && new QuantizerLimiter(limits);
+  const source = new VideoSampleSource({
+    codec,
+    quality: videoQuality(quality, codec, size),
+    keyFrameInterval: KEY_FRAME_INTERVAL,
+    latencyMode: latencyMode(codec),
+    sizeChangeBehavior: 'fill',
+    transform: {
+      frameRate: frameRate ?? undefined,
+      ...(redraw && {
+        rotate: orientation.rotation,
+        flip: orientation.mirrored,
+        crop: cropOption(recipe),
+        width: size.width,
+        height: size.height,
+        fit: 'fill',
+        // Paints see-through parts on black, as the result can't have any.
+        alpha: 'discard',
+        // Redrawing even unchanged frames avoids pixel formats that encoders reject, such as HDR ones.
+        force: true,
+      }),
+      // Here rather than in `add`, as changing the frame rate can repeat frames, even after the last one is added.
+      ...(limiter && {
+        process: (frame: VideoSample) => {
+          frame.setEncodeOptions({ vp9: { quantizer: limiter.quantizer } });
+          return frame;
+        },
+      }),
+    },
+    // Not counted as they're added, as changing the frame rate can repeat or drop some.
+    onEncodedSample: () => limiter?.sent(),
+    onEncodedPacket: ({ byteLength, timestamp, type }) => limiter?.encoded(byteLength, timestamp, type === 'key'),
+  });
+  return {
+    source,
+    add: (frame: VideoSample) => source.add(frame),
+    close: () => source.close(),
+  };
+}
+
+/**
+ * Whether a file's frames have to be redrawn before encoding. Redrawn ones come out as full-range sRGB, which some players
+ * show with the wrong contrast, so it's best avoided. Conversion decides in much the same way.
+ */
+export async function needsRedraw(codec: VideoCodec, { track, info }: Clip, recipe: Recipe): Promise<boolean> {
+  const { source, orientation, output: size } = recipe;
+  // Joining fits files of another size inside the frame first.
+  if (info.width !== source.width || info.height !== source.height) return true;
+  if (await track.canBeTransparent()) return true;
+  if (orientation.rotation || orientation.mirrored || cropOption(recipe) || !info.squarePixels) return true;
+  if ((await track.getRotation()) || (await track.getFlip())) return true;
+  if ((await track.getCodedWidth()) !== size.width || (await track.getCodedHeight()) !== size.height) return true;
+
+  // Encoders reject some pixel formats, such as HDR ones, so try a frame.
+  const frame = await new VideoSampleSink(track).getSample(await track.getFirstTimestamp());
+  if (!frame) return true;
+  const encoder = frameEncoder(codec, recipe, false);
+  const output = new Output({ format: new WebMOutputFormat(), target: new NullTarget() });
+  output.addVideoTrack(encoder.source);
+  try {
+    await output.start();
+    await encoder.add(frame);
+    await output.finalize();
+    return false;
+  } catch {
+    await output.cancel().catch(() => {});
+    return true;
+  } finally {
+    frame.close();
+  }
+}
+
+/**
+ * The same, frame by frame, for settings that Conversion can't pass on. It only does the sound here, which it copies as it
+ * is when it can.
+ */
+async function exportFrames(codec: VideoCodec, { clips, recipe, destination, signal, onProgress }: FramesRequest): Promise<string[]> {
+  const { parts, frameRate, container, removeSound } = recipe;
   const { input, track, info } = clips[0]!;
   const format = outputFormat(container, destination.streaming);
   const output = new Output({ format, target: destination.target });
@@ -100,24 +193,8 @@ async function exportInMode(codec: VideoCodec, { clips, recipe, destination, sig
   const sameFormat = (await input.getFormat()).mimeType === format.mimeType;
   output.setMetadataTags(sameFormat ? { ...tags, raw } : tags);
 
-  const encoder = new VideoSampleSource({
-    codec,
-    quality: videoQuality(quality),
-    latencyMode: latencyMode(codec),
-    sizeChangeBehavior: 'fill',
-    transform: {
-      rotate: orientation.rotation,
-      flip: orientation.mirrored,
-      crop: cropOption(recipe),
-      width: size.width,
-      height: size.height,
-      fit: 'fill',
-      frameRate: frameRate ?? undefined,
-      // Redrawing even unchanged frames avoids pixel formats that encoders reject, such as HDR ones.
-      force: true,
-    },
-  });
-  output.addVideoTrack(encoder, { frameRate: frameRate ?? undefined });
+  const encoder = frameEncoder(codec, recipe, await needsRedraw(codec, clips[0]!, recipe));
+  output.addVideoTrack(encoder.source, { frameRate: frameRate ?? undefined });
 
   const sound = removeSound ? null : await input.getPrimaryAudioTrack();
   // A file can start late, or before zero, which means that the start isn't to be shown.

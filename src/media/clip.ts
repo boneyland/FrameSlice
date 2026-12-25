@@ -11,6 +11,7 @@ export type Clip = {
   info: SourceInfo;
   /** Whether WebCodecs can decode it. If not, the preview player and FFmpeg do the work. */
   decodable: boolean;
+  hdr: boolean;
   dispose(): void;
 };
 
@@ -23,13 +24,14 @@ export async function openClip(file: File): Promise<Clip> {
     if (!track) throw new ClipError('This file has no video in it.');
     const decodable = typeof VideoDecoder !== 'undefined' && (await track.canDecode());
 
-    const [width, height, pixel, duration, stats, audio] = await Promise.all([
+    const [width, height, pixel, duration, stats, audio, hdr] = await Promise.all([
       track.getDisplayWidth(),
       track.getDisplayHeight(),
       track.getPixelAspectRatio(),
       input.computeDuration(),
       track.computePacketStats(200),
       input.getPrimaryAudioTrack(),
+      track.hasHighDynamicRange(),
     ]);
     return {
       file,
@@ -44,6 +46,7 @@ export async function openClip(file: File): Promise<Clip> {
         frameRate: stats.averagePacketRate,
       },
       decodable,
+      hdr,
       dispose: () => input.dispose(),
     };
   } catch (error) {

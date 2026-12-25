@@ -78,7 +78,7 @@ The choice is made for each export, so a browser that gains WebCodecs starts usi
 
 Animated WebP always uses FFmpeg, because browsers have no encoder for it.
 
-The FFmpeg command shown in the app, folded away at the end of the settings, comes from the same code as the fallback (`src/core/ffmpeg-command.ts`), but with slower, higher-quality settings.
+The FFmpeg command shown in the app, folded away at the end of the settings, comes from the same code as the fallback (`src/core/ffmpeg-command.ts`), but with slower, higher-quality settings. It makes the same edits as an export, but not the same file: size and quality differ, and so can the codec. For WebM it always uses VP9.
 
 ## Animated WebP
 
@@ -157,12 +157,15 @@ src/ui/             One module per part of the screen
 src/styles/         One stylesheet per part of the screen
 tests/              Unit tests, mostly for core and state
 tests/browser/      Tests of the interface in a browser
-docs/               Backlog, designs and plans
+scripts/encoding/   Measures the size and quality of exports
+docs/               Backlog, designs, plans and how exports are encoded
 ```
 
-The picture quality setting maps to a quality level in WebCodecs and to a CRF in FFmpeg. The same setting gives similar, not identical, results in each. It doesn't affect sound.
+In WebCodecs, the picture quality setting maps to a bitrate, which also depends on the codec and the exported resolution (total number of pixels). For WebM in Chromium, it maps to a quantizer, which rises while a video runs over that bitrate. In FFmpeg, it maps to a CRF. The same setting gives similar, not identical, results in each. It doesn't affect sound.
 
-Firefox needs different settings (`src/media/export/encoding.ts`). It ignores the quantizer that WebCodecs exports otherwise use, so it gets a bitrate instead, and its VP9 encoder runs in realtime mode, which takes about a third of the time.
+In Firefox, WebM uses AV1 where it can, and VP9 otherwise. Some older players can't open AV1. Complex videos can still come out larger as WebM than as MP4 there.
+
+[docs/encoding.md](docs/encoding.md) has the reasons, the measurements and what else was tried.
 
 The file format and picture quality are remembered in the browser's local storage for the next video or visit.
 
@@ -180,6 +183,7 @@ These are by design or can't be helped. Known bugs are in the [backlog](docs/bac
 - The preview uses the browser's video player, so the browser must be able to play the file.
 - Firefox for Android can't read the picture of most videos, though it plays them. There, **Preview** doesn't work, and the app offers to download FFmpeg (about 33 MB) for the stills on the track and for **Save frame**. Zooming in doesn't bring closer stills then. Exports aren't affected.
 - In Firefox, **Low** and **Medium** picture quality give files of nearly the same size, as Firefox [limits how much it compresses](https://bugzilla.mozilla.org/show_bug.cgi?id=2096912). Choose a smaller size or frame rate for a smaller file.
+- HDR videos are exported with FFmpeg in Firefox, which is slower, as Firefox's own codecs wash out their colours.
 - When files have different frame rates and none is chosen, the FFmpeg versions use the highest, while WebCodecs keeps each file's own.
 - The FFmpeg fallback uses one thread when it has to open more than 12 parts separately, as it does for several files or a changed order.
 - The FFmpeg fallback holds the finished file in memory, and is best for short clips, above all on phones.
