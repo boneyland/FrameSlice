@@ -160,7 +160,7 @@ tests/browser/      Tests of the interface in a browser
 docs/               Backlog, designs and plans
 ```
 
-The picture quality setting maps to a bitrate in WebCodecs, which also depends on the size and codec, and to a CRF in FFmpeg. The same setting gives similar, not identical, results in each. It doesn't affect sound.
+In WebCodecs, the picture quality setting maps to a bitrate, which also depends on the codec and the exported resolution (total number of pixels). In FFmpeg, it maps to a CRF. The same setting gives similar, not identical, results in each. It doesn't affect sound.
 
 In Firefox, WebM uses AV1 where it can, and VP9 otherwise (`src/media/export/encoding.ts`). Firefox's VP9 encoder goes far over its bitrate on complex videos, and AV1 does so much less. Both run in realtime mode, as the default is much slower. Some older players can't open AV1.
 
