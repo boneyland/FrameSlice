@@ -13,7 +13,7 @@ declare global {
 }
 
 /** A file to choose: one of the clips, under its own name or another. `broken` isn’t a video. */
-type Choice = 'a' | 'b' | 'broken' | { name: string; clip: 'a' | 'broken' };
+type Choice = 'a' | 'b' | 'broken' | { name: string; clip: 'a' | 'hdr' | 'broken' };
 
 /** Opens the app, with a clip in it unless told otherwise. */
 export async function openApp(page: Page, clip: Choice | null = 'a') {

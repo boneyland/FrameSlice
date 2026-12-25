@@ -4,6 +4,13 @@ import type { Size } from '../../core/geometry';
 
 const isFirefox = (userAgent: string) => /\bFirefox\//.test(userAgent);
 
+/**
+ * Whether the browser's own codecs keep the colours of HDR videos. Firefox decodes them to ordinary RGB without converting
+ * the colours, then labels the result as SDR, so it looks washed out, redrawn or not (seen in 163). Chromium keeps the
+ * HDR label, or converts them when it redraws.
+ */
+export const keepsHdr = (userAgent = navigator.userAgent) => !isFirefox(userAgent);
+
 /** 0 in other browsers. */
 const chromiumVersion = (userAgent: string) => Number(/Chrome\/(\d+)/.exec(userAgent)?.[1] ?? 0);
 

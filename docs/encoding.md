@@ -62,7 +62,24 @@ So `QuantizerLimiter` starts at the fixed quantizer and raises it only while a v
 
 Conversion can't change the quantizer from frame to frame, so these exports go frame by frame (`exportFrames`), as Firefox's do.
 
-**Frames are only redrawn when an edit needs it.** Redrawing goes through a canvas, and the result is full-range sRGB rather than ordinary video range, which some players show with the wrong contrast. Edited videos still come out that way.
+The quantizer is read for each frame as it's encoded, not as it's added. A higher frame rate repeats frames, and the repeats after the last one would otherwise get the lowest quantizer, whatever the limiter says.
+
+**Frames are only redrawn when an edit needs it.** Redrawing goes through a canvas, and the result is full-range sRGB rather than ordinary video range, which some players show with the wrong contrast. Edited videos still come out that way, and so do several files joined together. Parts of a single file don't.
+
+## See-through videos
+
+The results can't be see-through, so frames are painted on black. That takes redrawing even without edits, for MP4 as well. Otherwise the encoder drops the transparency and shows whatever colour is stored under it: a test clip with a soft round shape came out as solid red. Chromium's encoder got frames that had been redrawn right even without being told, but that may not go for others. Not tried in Firefox.
+
+## HDR videos
+
+Tried with a 10-bit PQ video, and AV1 and VP9 copies of it, as Firefox can't decode 10-bit H.264.
+
+| | Without edits | Redrawn |
+|---|---|---|
+| Chromium | 8-bit, still labelled as HDR | Converted to SDR |
+| Firefox | Washed out | Washed out |
+
+Firefox hands out HDR frames as ordinary RGB without converting the colours, and the result is labelled as SDR. Neither redrawing nor MP4 helps, so HDR videos go to the built-in FFmpeg there (`keepsHdr`). It's slower, but keeps the HDR label. Its results are 8-bit too, so smooth skies may show bands.
 
 ## Firefox: AV1
 
@@ -80,7 +97,7 @@ At Medium, for `moderate`:
 | AV1, realtime | 3.0 | 8.1 | 0.929 |
 | H.264 (MP4) | 3.2 | 4.7 | 0.929 |
 
-AV1 in quality mode didn't finish within the time allowed. AV1's drawback is that some older players can't open it, which the export panel says.
+AV1 in quality mode didn't finish within the time allowed. Mediabunny encodes a frame in Firefox to see whether a codec works, so `pickCodec` asks for realtime mode there too. Otherwise it would try the slow mode for every new size. AV1's drawback is that some older players can't open it, which the export panel says.
 
 AV1 gets 1.5 times Mediabunny's bitrate for it, which is what VP9 would get. Mediabunny's own number was too little for realtime mode. With the default cap it changes little, as complex videos are over it anyway. It matters more once the cap is raised.
 
@@ -119,4 +136,4 @@ Each dip is as deep as before, but there are fewer. Players may be a little slow
 
 ## Not checked
 
-Safari, HDR videos, Chromium before version 145 (its VP9 quantizers end at 63 rather than 255, which is allowed for but not tried), and computers where Chromium encodes with the graphics card.
+Safari, HLG videos, HDR in Firefox on Windows and macOS, Chromium before version 145 (its VP9 quantizers end at 63 rather than 255, which is allowed for but not tried), and computers where Chromium encodes with the graphics card.

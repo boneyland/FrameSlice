@@ -35,7 +35,9 @@ export async function pickCodec({ container, output, quality }: Recipe): Promise
   if (container === 'webp' || typeof VideoEncoder === 'undefined') return null;
   const codecs = codecOrder(container, outputFormat(container, false).getSupportedVideoCodecs());
   for (const codec of codecs) {
-    if (await canEncodeVideo(codec, { ...output, quality: videoQuality(quality, codec, output) })) return codec;
+    // In the mode it will run in, as Firefox tries out a frame, which takes long in AV1's default mode.
+    const options = { ...output, quality: videoQuality(quality, codec, output), latencyMode: latencyMode(codec) };
+    if (await canEncodeVideo(codec, options)) return codec;
   }
   return null;
 }
@@ -51,7 +53,10 @@ export const exportWithWebCodecs: RunExport = async ({ clips, recipe, destinatio
   const { orientation, output: size, parts, frameRate, container, quality, removeSound } = recipe;
   const codec = await pickCodec(recipe);
   if (!codec) throw new ExportError('Your browser can’t encode this format at this size.');
-  if (latencyMode(codec) || vp9Limits(quality, codec, size)) return exportFrames(codec, { clips, recipe, destination, signal, onProgress });
+  // Conversion also leaves what's under see-through parts visible, unless there are edits.
+  if (latencyMode(codec) || vp9Limits(quality, codec, size) || (await clips[0]!.track.canBeTransparent())) {
+    return exportFrames(codec, { clips, recipe, destination, signal, onProgress });
+  }
 
   // Mediabunny applies these in the same order as the editor: rotate, mirror, crop, resize.
   const conversion = await Conversion.init({
@@ -117,8 +122,17 @@ export function frameEncoder(codec: VideoCodec, recipe: Recipe, redraw = true) {
         width: size.width,
         height: size.height,
         fit: 'fill',
+        // Paints see-through parts on black, as the result can't have any.
+        alpha: 'discard',
         // Redrawing even unchanged frames avoids pixel formats that encoders reject, such as HDR ones.
         force: true,
+      }),
+      // Here rather than in `add`, as changing the frame rate can repeat frames, even after the last one is added.
+      ...(limiter && {
+        process: (frame: VideoSample) => {
+          frame.setEncodeOptions({ vp9: { quantizer: limiter.quantizer } });
+          return frame;
+        },
       }),
     },
     // Not counted as they're added, as changing the frame rate can repeat or drop some.
@@ -127,17 +141,20 @@ export function frameEncoder(codec: VideoCodec, recipe: Recipe, redraw = true) {
   });
   return {
     source,
-    add: (frame: VideoSample) => source.add(frame, limiter ? { vp9: { quantizer: limiter.quantizer } } : undefined),
+    add: (frame: VideoSample) => source.add(frame),
     close: () => source.close(),
   };
 }
 
 /**
  * Whether a file's frames have to be redrawn before encoding. Redrawn ones come out as full-range sRGB, which some players
- * show with the wrong contrast, so it's best avoided. Conversion decides in the same way.
+ * show with the wrong contrast, so it's best avoided. Conversion decides in much the same way.
  */
-async function needsRedraw(codec: VideoCodec, { track, info }: Clip, recipe: Recipe): Promise<boolean> {
-  const { orientation, output: size } = recipe;
+export async function needsRedraw(codec: VideoCodec, { track, info }: Clip, recipe: Recipe): Promise<boolean> {
+  const { source, orientation, output: size } = recipe;
+  // Joining fits files of another size inside the frame first.
+  if (info.width !== source.width || info.height !== source.height) return true;
+  if (await track.canBeTransparent()) return true;
   if (orientation.rotation || orientation.mirrored || cropOption(recipe) || !info.squarePixels) return true;
   if ((await track.getRotation()) || (await track.getFlip())) return true;
   if ((await track.getCodedWidth()) !== size.width || (await track.getCodedHeight()) !== size.height) return true;

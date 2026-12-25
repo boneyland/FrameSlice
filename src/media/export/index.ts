@@ -1,5 +1,6 @@
 import type { Recipe } from '../../core/ffmpeg-command';
 import type { Clip } from '../clip';
+import { keepsHdr } from './encoding';
 import { joinWithWebCodecs } from './join';
 import { threadCount } from './threads';
 import type { RunExport } from './types';
@@ -9,9 +10,12 @@ export { ExportError } from './types';
 
 export type Engine = { kind: 'webcodecs'; codec: string } | { kind: 'ffmpeg'; threads: number };
 
+/** Whether the browser's own codecs can read these files, with the right colours. */
+export const canReadAll = (clips: Clip[]) => clips.every(({ decodable, hdr }) => decodable && (!hdr || keepsHdr()));
+
 /** Uses the browser's own codecs when they can do the job, and FFmpeg on the CPU when they can't. */
 export async function chooseEngine(clips: Clip[], recipe: Recipe): Promise<Engine> {
-  const codec = clips.every(({ decodable }) => decodable) ? await pickCodec(recipe) : null;
+  const codec = canReadAll(clips) ? await pickCodec(recipe) : null;
   return codec ? { kind: 'webcodecs', codec } : { kind: 'ffmpeg', threads: threadCount(recipe) };
 }
 

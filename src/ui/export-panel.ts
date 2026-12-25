@@ -4,7 +4,7 @@ import { totalLength } from '../core/parts';
 import { formatTime } from '../core/time';
 import type { Clip } from '../media/clip';
 import { chooseDestination, type Destination } from '../media/destination';
-import { chooseEngine, ExportError, runnerFor, type Engine } from '../media/export';
+import { canReadAll, chooseEngine, ExportError, runnerFor, type Engine } from '../media/export';
 import type { ExportRequest } from '../media/export/types';
 import { urgently } from '../media/priority';
 import { shownFrame } from '../media/shown-frame';
@@ -188,7 +188,7 @@ function mountEngineNote(clips: ReadonlyMap<SourceInfo, Clip>, editor: Editor, s
     const { container, output, quality } = recipe;
     const length = recipe.parts ? totalLength(recipe.parts) : editor.duration;
     const long = container === 'webp' && length > LONG_ANIMATION;
-    const key = `${container} ${long} ${output.width}x${output.height} ${quality} ${used.every(({ decodable }) => decodable)} ${openInputs(recipe)}`;
+    const key = `${container} ${long} ${output.width}x${output.height} ${quality} ${canReadAll(used)} ${openInputs(recipe)}`;
     if (key === shown) return;
     shown = key;
     const engine = await chooseEngine(used, recipe);
