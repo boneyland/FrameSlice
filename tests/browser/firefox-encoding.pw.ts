@@ -55,12 +55,26 @@ async function open(page: Page) {
 test.describe('in Firefox', () => {
   test.use({ userAgent: FIREFOX });
 
-  test('a WebM gets a bitrate that follows the quality, and realtime mode', async ({ page }) => {
+  test('a WebM uses AV1, with a note, and a bitrate that follows the quality, and realtime mode', async ({ page }) => {
     await open(page);
     const low = await exportAs(page, 'webm', 'low');
     const high = await exportAs(page, 'webm', 'high');
     for (const { config } of [low, high]) expect(config).toMatchObject({ bitrateMode: 'variable', latencyMode: 'realtime' });
     expect(high.config.bitrate).toBeGreaterThan(low.config.bitrate!);
+    expect(high.config.codec).toMatch(/^av01/);
+    await expect(page.locator('#engine-note')).toContainText('AV1');
+  });
+
+  test('a WebM falls back to VP9 without AV1', async ({ page }) => {
+    await page.addInitScript(() => {
+      const isSupported = VideoEncoder.isConfigSupported.bind(VideoEncoder);
+      VideoEncoder.isConfigSupported = async (config) =>
+        config.codec.startsWith('av01') ? { supported: false, config } : isSupported(config);
+    });
+    await open(page);
+    const { config } = await exportAs(page, 'webm', 'medium');
+    expect(config.codec).toMatch(/^vp09/);
+    expect(config.latencyMode).toBe('realtime');
   });
 
   test('a WebM keeps its length and frames, whole or trimmed', async ({ page }) => {
@@ -79,9 +93,16 @@ test.describe('in Firefox', () => {
   });
 });
 
-test('elsewhere a WebM gets a fixed quantizer', async ({ page }) => {
+test('elsewhere both formats get a bitrate that follows the quality', async ({ page }) => {
   await open(page);
-  const { config } = await exportAs(page, 'webm', 'medium');
-  expect(config.bitrateMode).toBe('quantizer');
-  expect(config.latencyMode).toBeUndefined();
+  for (const container of ['webm', 'mp4'] as const) {
+    const low = await exportAs(page, container, 'low');
+    const high = await exportAs(page, container, 'high');
+    for (const { config } of [low, high]) {
+      expect(config.bitrateMode).toBe('variable');
+      expect(config.latencyMode).toBeUndefined();
+      expect(config.codec).toMatch(container === 'webm' ? /^vp09/ : /^avc1/);
+    }
+    expect(high.config.bitrate).toBeGreaterThan(low.config.bitrate!);
+  }
 });

@@ -78,7 +78,7 @@ The choice is made for each export, so a browser that gains WebCodecs starts usi
 
 Animated WebP always uses FFmpeg, because browsers have no encoder for it.
 
-The FFmpeg command shown in the app, folded away at the end of the settings, comes from the same code as the fallback (`src/core/ffmpeg-command.ts`), but with slower, higher-quality settings.
+The FFmpeg command shown in the app, folded away at the end of the settings, comes from the same code as the fallback (`src/core/ffmpeg-command.ts`), but with slower, higher-quality settings. It makes the same edits as an export, but not the same file: size and quality differ, and so can the codec. For WebM it always uses VP9.
 
 ## Animated WebP
 
@@ -160,9 +160,9 @@ tests/browser/      Tests of the interface in a browser
 docs/               Backlog, designs and plans
 ```
 
-The picture quality setting maps to a quality level in WebCodecs and to a CRF in FFmpeg. The same setting gives similar, not identical, results in each. It doesn't affect sound.
+The picture quality setting maps to a bitrate in WebCodecs, which also depends on the size and codec, and to a CRF in FFmpeg. The same setting gives similar, not identical, results in each. It doesn't affect sound.
 
-Firefox needs different settings (`src/media/export/encoding.ts`). It ignores the quantizer that WebCodecs exports otherwise use, so it gets a bitrate instead, and its VP9 encoder runs in realtime mode, which takes about a third of the time.
+In Firefox, WebM uses AV1 where it can, and VP9 otherwise (`src/media/export/encoding.ts`). Firefox's VP9 encoder goes far over its bitrate on complex videos, and AV1 does so much less. Both run in realtime mode, as the default is much slower. Some older players can't open AV1.
 
 The file format and picture quality are remembered in the browser's local storage for the next video or visit.
 

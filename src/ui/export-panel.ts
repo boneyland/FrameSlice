@@ -210,6 +210,7 @@ function describe(engine: Engine, { container }: Recipe, long: boolean): string 
   if (container === 'mp4' && engine.codec !== 'avc') {
     return `This browser can’t make H.264, so the MP4 will use ${codecNames[engine.codec] ?? engine.codec}. Some older players won’t open it.`;
   }
+  if (container === 'webm' && engine.codec === 'av1') return 'The WebM will use AV1. Some older players won’t open it.';
   return '';
 }
 

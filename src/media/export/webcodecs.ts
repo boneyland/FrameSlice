@@ -10,7 +10,7 @@ import {
   type VideoCodec,
 } from 'mediabunny';
 import type { Container, Recipe } from '../../core/ffmpeg-command';
-import { latencyMode, videoQuality } from './encoding';
+import { codecOrder, latencyMode, videoQuality } from './encoding';
 import { joinedVideo } from './retime';
 import { ExportError, type ExportRequest, type RunExport } from './types';
 
@@ -29,7 +29,8 @@ export function outputFormat(container: Container, streaming: boolean) {
 export async function pickCodec({ container, output, quality }: Recipe): Promise<VideoCodec | null> {
   // Browsers have no encoder for animated WebP.
   if (container === 'webp' || typeof VideoEncoder === 'undefined') return null;
-  return getFirstEncodableVideoCodec(outputFormat(container, false).getSupportedVideoCodecs(), { ...output, quality: videoQuality(quality) });
+  const codecs = codecOrder(container, outputFormat(container, false).getSupportedVideoCodecs());
+  return getFirstEncodableVideoCodec(codecs, { ...output, quality: videoQuality(quality) });
 }
 
 /** The crop as Mediabunny wants it, or undefined when the whole picture is kept. */
