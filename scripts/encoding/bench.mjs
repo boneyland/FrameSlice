@@ -3,9 +3,9 @@
 //   scripts/encoding/clips.sh /tmp/clips
 //   BROWSER=/path/to/browser node scripts/encoding/bench.mjs [options] /tmp/clips/*.mp4
 //
-//   --quality=low,medium,high,very-high   Default: medium
-//   --container=webm,mp4                  Default: both
-//   --qmax=63                             Firefox's media.ffmpeg.encoder.quantizer-max, in a profile of its own
+//   --quality=very-low,low,medium,high,very-high   Default: medium
+//   --container=webm,mp4                           Default: both
+//   --qmax=63                                      Firefox's media.ffmpeg.encoder.quantizer-max, in a profile of its own
 //
 // Needs FFmpeg for the quality, which is SSIM against the clip: 1 is identical. "Worst" leaves out the first second. It
 // opens one browser at a time and stops if memory runs low (Linux only).

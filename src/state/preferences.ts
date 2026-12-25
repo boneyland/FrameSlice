@@ -7,7 +7,7 @@ const KEY = 'frameslice:preferences';
 
 // Records, so that the compiler notices when a new choice is missing here.
 const containers: Record<Container, true> = { mp4: true, webm: true, webp: true };
-const qualities: Record<Quality, true> = { low: true, medium: true, high: true, 'very-high': true };
+const qualities: Record<Quality, true> = { 'very-low': true, low: true, medium: true, high: true, 'very-high': true };
 
 const isOneOf = <T extends string>(choices: Record<T, true>, value: unknown): value is T =>
   typeof value === 'string' && Object.hasOwn(choices, value);

@@ -30,6 +30,24 @@ At Medium. Sizes are in Mbps, and quality is SSIM, where 1 is identical to the s
 
 At Very high, `complex` is also larger as WebM in Chromium: 16.6 against 12.0.
 
+### Very low
+
+Meant for simple videos with a low bitrate to begin with. It's one more step down from Low, by as much as the other levels differ: Mediabunny's level 0, which is 0.9 Mbps for H.264 at 1080p.
+
+| Clip | Level | Chromium WebM | Chromium MP4 | Firefox WebM | Firefox MP4 |
+|---|---|---|---|---|---|
+| `simple` | Very low | 0.03 / 0.995 | 0.58 / 0.995 | 0.26 / 0.994 | 0.88 / 0.995 |
+| | Low | 0.04 / 0.995 | 0.57 / 0.995 | 0.27 / 0.994 | 1.69 / 0.995 |
+| `moderate` | Very low | 1.35 / 0.860 | 2.74 / 0.877 | 2.53 / 0.932 | 2.12 / 0.930 |
+| | Low | 1.88 / 0.876 | 2.72 / 0.878 | 2.53 / 0.932 | 2.11 / 0.930 |
+| `complex` | Very low | 3.34 / 0.667 | 6.87 / 0.684 | 15.69 / 0.746 | 9.74 / 0.737 |
+| | Low | 5.54 / 0.678 | 6.87 / 0.684 | 15.69 / 0.746 | 9.75 / 0.737 |
+
+- It helps most where the bitrate is what limits a video: simple MP4s in Firefox, and WebM in Chromium.
+- **Firefox's cap** on the quantizer leaves the rest as large as at Low.
+- **Chromium's H.264 encoder has a cap too**, at 42 of 51 on this computer, where it encodes in software. Asking for a constant bitrate, realtime mode or half the bitrate again didn't get past it. On `pan`, Very low even took as much as Low (1.68 Mbps) for a rougher picture (0.857 against 0.890).
+- For WebM in Chromium, the quantizer may rise to 230 rather than 215, or complex videos would hardly shrink. At 245, `moderate` dipped to 0.790.
+
 To repeat this, with FFmpeg installed:
 
 ```sh
@@ -57,7 +75,7 @@ Chromium had no fixed quantizer for H.264 on the computer this was tested on, so
 So `QuantizerLimiter` starts at the fixed quantizer and raises it only while a video runs over the bitrate. Easy videos never notice it.
 
 - **Allowance: 1 second's worth of bitrate.** Enough for a key frame or a short burst. Short, complex videos end up over the bitrate because of it. It was the first value tried, and wasn't tuned.
-- **Highest quantizer: 215 of 255.** Without one, `complex` came out at 3.2 Mbps but looked rough (0.646). At 205, 215, 225 and 235 it took 7.9, 6.6, 5.0 and 4.2 Mbps. 215 matched the MP4 in both size and quality (6.7 Mbps and 0.686). It makes no difference to simpler videos.
+- **Highest quantizer: 215 of 255**, or 230 at Very low. Without one, `complex` came out at 3.2 Mbps but looked rough (0.646). At 205, 215, 225 and 235 it took 7.9, 6.6, 5.0 and 4.2 Mbps. 215 matched the MP4 in both size and quality (6.7 Mbps and 0.686). It makes no difference to simpler videos.
 - **Bitrate: Mediabunny's for VP9.** With H.264's, which is higher, `moderate` came out larger than the MP4 (4.0 against 3.2).
 
 Conversion can't change the quantizer from frame to frame, so these exports go frame by frame (`exportFrames`), as Firefox's do.

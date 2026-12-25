@@ -4,8 +4,8 @@ import type { Cut } from './parts';
 /** WebP is an animation without sound, for use like a GIF. */
 export type Container = 'mp4' | 'webm' | 'webp';
 
-/** How the picture trades detail against file size. The names match Mediabunny's quality levels. */
-export type Quality = 'low' | 'medium' | 'high' | 'very-high';
+/** How the picture trades detail against file size. */
+export type Quality = 'very-low' | 'low' | 'medium' | 'high' | 'very-high';
 
 /** What the exporters need to know about a file. Its size is as displayed, with square pixels. */
 export type RecipeInput = Size & { squarePixels: boolean; hasAudio: boolean; frameRate: number };
@@ -39,19 +39,19 @@ type Job = Recipe & { reportFrames?: boolean };
 /** Browsers slow down animations whose frames are very short. */
 const MAX_WEBP_RATE = 60;
 
-const webpQuality: Record<Quality, string> = { low: '40', medium: '60', high: '75', 'very-high': '90' };
+const webpQuality: Record<Quality, string> = { 'very-low': '20', low: '40', medium: '60', high: '75', 'very-high': '90' };
 
 /** Lower CRFs keep more detail, on a different scale for each encoder. */
 const encoders: Record<Container, Record<Effort, (quality: Quality) => string[]>> = {
   mp4: {
-    best: (quality) => ['-c:v', 'libx264', '-crf', { low: '28', medium: '23', high: '18', 'very-high': '14' }[quality], '-preset', 'medium'],
-    fast: (quality) => ['-c:v', 'libx264', '-crf', { low: '31', medium: '26', high: '21', 'very-high': '17' }[quality], '-preset', 'veryfast'],
+    best: (quality) => ['-c:v', 'libx264', '-crf', { 'very-low': '33', low: '28', medium: '23', high: '18', 'very-high': '14' }[quality], '-preset', 'medium'],
+    fast: (quality) => ['-c:v', 'libx264', '-crf', { 'very-low': '36', low: '31', medium: '26', high: '21', 'very-high': '17' }[quality], '-preset', 'veryfast'],
   },
   webm: {
-    best: (quality) => ['-c:v', 'libvpx-vp9', '-crf', { low: '44', medium: '36', high: '28', 'very-high': '20' }[quality], '-b:v', '0', '-row-mt', '1'],
+    best: (quality) => ['-c:v', 'libvpx-vp9', '-crf', { 'very-low': '52', low: '44', medium: '36', high: '28', 'very-high': '20' }[quality], '-b:v', '0', '-row-mt', '1'],
     fast: (quality) => {
       // VP8 treats the bitrate as a ceiling, so it has to rise along with the quality.
-      const [crf, ceiling] = { low: ['30', '1500k'], medium: ['20', '3M'], high: ['12', '6M'], 'very-high': ['6', '12M'] }[quality] as [string, string];
+      const [crf, ceiling] = { 'very-low': ['40', '800k'], low: ['30', '1500k'], medium: ['20', '3M'], high: ['12', '6M'], 'very-high': ['6', '12M'] }[quality] as [string, string];
       return ['-c:v', 'libvpx', '-crf', crf, '-b:v', ceiling, '-deadline', 'realtime', '-cpu-used', '5'];
     },
   },

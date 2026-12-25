@@ -87,12 +87,12 @@ describe('command', () => {
   });
   it('lowers the CRF as quality rises', () => {
     for (const container of ['mp4', 'webm'] as const) for (const effort of ['best', 'fast'] as const) {
-      const crfs = (['low', 'medium', 'high', 'very-high'] as const).map((quality) => {
+      const crfs = (['very-low', 'low', 'medium', 'high', 'very-high'] as const).map((quality) => {
         const args = ffmpegArgs({ ...plain, container, quality }, ['in'], 'out', effort);
         return Number(args[args.indexOf('-crf') + 1]);
       });
       expect(crfs).toEqual([...crfs].sort((a, b) => b - a));
-      expect(new Set(crfs).size).toBe(4);
+      expect(new Set(crfs).size).toBe(5);
     }
   });
   it('makes silent, looping WebP animations', () => {
