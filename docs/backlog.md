@@ -1,12 +1,11 @@
 # Backlog
 
-Known problems and ideas, none of them fixed. Last updated on 2026-12-25. Most were seen when the appearance redesign was tried on the owner's phone (Redmi Note 13 Pro+, with Firefox and Chrome).
+Known problems and ideas, none of them fixed. Last updated on 2026-12-26. Most were seen when the appearance redesign was tried on the owner's phone (Redmi Note 13 Pro+, with Firefox and Chrome).
 
 Remove an entry when it's done. "Seen" means that somebody watched it happen. "Read" means that it follows from the code but wasn't tried.
 
 ## Smaller faults
 
-- **FFmpeg could still hang at "Starting FFmpeg…"** if its small script (0.1 MB) stalls, as the 30-second limit only covers the large file. Cancel works. Read. `start` in `src/media/export/ffmpeg.ts`.
 - **The development server's page is slow to load on a phone** with `npm run dev -- --host`. It does load fully. Seen.
 - **Some steps with the arrow keys stay on the same frame**, as rounding lands them just before the next one starts. Seen in Chromium with a 15 fps clip. `step` in `src/ui/player.ts`. `src/media/shown-frame.ts` knows when the frame that is showing starts, which could help.
 

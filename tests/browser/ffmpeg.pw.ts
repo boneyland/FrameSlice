@@ -66,3 +66,28 @@ test('a download of FFmpeg that stalls ends with a message', async ({ page }) =>
   await expect(status).toContainText('nothing has arrived for 30 seconds');
   await expect(page.locator('#export')).toBeEnabled();
 });
+
+test('a download of FFmpeg’s script that stalls ends with a message', async ({ page }) => {
+  await page.clock.install();
+  await openApp(page);
+  await page.selectOption('#container', 'webp');
+  await page.evaluate(() => {
+    const { fetch } = window;
+    window.fetch = async (input, init) => {
+      if (!/ffmpeg-core[^/]*\.js$/.test(String(input))) return fetch(input, init);
+      // Never sends anything.
+      const body = new ReadableStream({
+        start(controller) {
+          init!.signal!.addEventListener('abort', () => controller.error(new Error('aborted')));
+        },
+      });
+      return new Response(body);
+    };
+  });
+  await page.click('#export');
+  const status = page.locator('#export-status');
+  await expect(status).toHaveText('Starting FFmpeg…', { timeout: 30_000 });
+  await page.clock.fastForward(31_000);
+  await expect(status).toContainText('nothing has arrived for 30 seconds');
+  await expect(page.locator('#export')).toBeEnabled();
+});
