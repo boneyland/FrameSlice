@@ -118,22 +118,22 @@ async function start(
   // Not by FFmpeg itself, which doesn't say how far it has got and would wait for ever.
   const wasm = await download(config.wasmURL, 'application/wasm', signal, (received) => onStatus(loadingLabel(received, size)));
   onStatus('Starting FFmpeg…');
+  // Its small script too: left to the worker, a stalled one would hang here with no time limit.
+  const core = await download(new URL(config.coreURL, document.baseURI).href, 'text/javascript', signal, () => {});
+  const coreURL = URL.createObjectURL(core);
   const wasmURL = URL.createObjectURL(wasm);
   const ffmpeg = new FFmpeg();
   const stop = () => ffmpeg.terminate();
   signal.addEventListener('abort', stop, { once: true });
   try {
-    await ffmpeg.load({
-      ...config,
-      // The worker needs absolute addresses, as it lives in a different folder.
-      coreURL: new URL(config.coreURL, document.baseURI).href,
-      wasmURL,
-    });
+    // All of FFmpeg's threads have started from coreURL by the time load() returns, so it can be revoked after.
+    await ffmpeg.load({ ...config, coreURL, wasmURL });
     return ffmpeg;
   } catch (error) {
     ffmpeg.terminate();
     throw error;
   } finally {
+    URL.revokeObjectURL(coreURL);
     URL.revokeObjectURL(wasmURL);
     signal.removeEventListener('abort', stop);
   }
