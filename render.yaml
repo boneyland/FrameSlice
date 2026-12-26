@@ -7,6 +7,19 @@ services:
     staticPublishPath: ./dist
     # Deploy only once the GitHub Actions checks have passed.
     autoDeployTrigger: checksPass
+    # Only commits that change what goes into the site rebuild it (and a pull request that changes none of these gets no
+    # preview), to save Render build minutes. A file the build starts reading goes here too.
+    buildFilter:
+      paths:
+        - src/**
+        - public/**
+        - index.html
+        - package.json
+        - package-lock.json
+        - vite.config.ts
+        - tsconfig.json
+        - .node-version
+        - render.yaml
     # each pull request gets a temporary deployment, linked on the PR; a Blueprint without this turns them off
     previews:
       generation: automatic
