@@ -18,6 +18,8 @@ export default defineConfig({
     baseURL: `http://localhost:${PORT}`,
     viewport: { width: 1280, height: 900 },
     actionTimeout: 6000,
+    // CI uploads the traces of failed tests.
+    trace: process.env.CI ? 'retain-on-failure' : 'off',
     launchOptions: { executablePath },
   },
   projects: [
