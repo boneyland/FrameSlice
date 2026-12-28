@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { Container, Recipe } from '../src/core/ffmpeg-command';
 import type { Cut } from '../src/core/parts';
 import type { Clip } from '../src/media/clip';
-import { commandParts, copyFits, exportCopy, planCopy } from '../src/media/export/copy';
+import { commandParts, copyFits, copySize, exportCopy, planCopy } from '../src/media/export/copy';
 
 const FRAME = 1 / 25;
 
@@ -119,6 +119,30 @@ describe('planning a copy', () => {
   it('adds up several parts', async () => {
     const plan = await planFor('bframes.mp4', [part(4.5, 5), part(0.3, 1)]);
     expect(plan.early).toBeCloseTo(0.8, 5);
+  });
+});
+
+describe('the size of a copy', () => {
+  const never = new AbortController().signal;
+
+  it.each<[string, Cut[] | null, boolean, Container]>([
+    ['bframes.mp4', null, false, 'mp4'],
+    ['bframes.mp4', [part(3.5, 5)], false, 'mp4'],
+    ['bframes.mp4', [part(4.5, 5), part(0.3, 1)], false, 'mp4'],
+    ['bframes.mkv', [part(2, 5)], true, 'mp4'],
+    ['vp9.webm', null, false, 'webm'],
+    ['late-picture.mkv', [part(0, 0.5)], false, 'mp4'],
+  ])('is close to that of the file made from %s with parts %j', async (name, parts, removeSound, container) => {
+    const { source, result } = await copy(name, parts, { removeSound, container });
+    const sound = removeSound ? null : await source.input.getPrimaryAudioTrack();
+    const plan = await planCopy(source.track, sound, parts);
+    const size = await copySize(source.track, sound, plan.parts, never);
+    const actual = await result.input.source.getSize();
+    expect(Math.abs(size / actual - 1)).toBeLessThan(0.05);
+  });
+  it('stops being added up when aborted', async () => {
+    const { track } = await clip('bframes.mp4');
+    await expect(copySize(track, null, [part(0, 6)], AbortSignal.abort())).rejects.toThrow();
   });
 });
 

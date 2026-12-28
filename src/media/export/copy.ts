@@ -9,6 +9,7 @@ import {
   type InputAudioTrack,
   type InputTrack,
   type InputVideoTrack,
+  type PacketRetrievalOptions,
 } from 'mediabunny';
 import type { Container, CopyFit } from '../../core/ffmpeg-command';
 import { totalLength, type Cut } from '../../core/parts';
@@ -114,6 +115,42 @@ async function endOfCopy(sink: EncodedPacketSink, first: EncodedPacket, end: num
   // Whole frames keep the picture smooth where parts meet. But in recordings of a screen that stands still, a frame can
   // last for minutes, or end long before the next one.
   return finish > end && finish - end < LONG_FRAME ? finish : end;
+}
+
+/** What a container adds for each packet, in bytes, going by both formats. */
+const PACKET_OVERHEAD = 10;
+/** And for the file as a whole. It only shows in tiny ones. */
+const FILE_OVERHEAD = 1000;
+/** How long to add up sizes before letting the page do something else, in milliseconds. */
+const TURN = 10;
+
+/**
+ * About how large a copy will be, in bytes, given the parts it was planned to hold. MP4s list the sizes of their packets,
+ * but MKV and WebM files have to be read through.
+ */
+export async function copySize(
+  track: InputVideoTrack,
+  sound: InputAudioTrack | null,
+  parts: readonly Cut[],
+  signal: AbortSignal,
+): Promise<number> {
+  const options = { metadataOnly: true };
+  const lanes = [
+    videoPackets(new EncodedPacketSink(track), parts, options),
+    ...(sound ? [audioPackets(new EncodedPacketSink(sound), parts, options)] : []),
+  ];
+  let bytes = FILE_OVERHEAD;
+  let since = performance.now();
+  for (const packets of lanes) {
+    for await (const { byteLength, sideData } of packets) {
+      signal.throwIfAborted();
+      bytes += byteLength + (sideData.alphaByteLength ?? 0) + PACKET_OVERHEAD;
+      if (performance.now() - since < TURN) continue;
+      await new Promise((resolve) => setTimeout(resolve));
+      since = performance.now();
+    }
+  }
+  return bytes;
 }
 
 /** What Mediabunny can put in an MP4, but hardly any player expects there. FFmpeg refuses some of it too. */
@@ -233,13 +270,19 @@ async function audioLane(output: Output, track: InputAudioTrack, parts: readonly
   };
 }
 
-async function* videoPackets(sink: EncodedPacketSink, parts: readonly Cut[]): AsyncGenerator<EncodedPacket, void> {
+const VERIFIED: PacketRetrievalOptions = { verifyKeyPackets: true };
+
+/** `reading` is how to read the packets after the key frames, which are always verified. */
+async function* videoPackets(
+  sink: EncodedPacketSink,
+  parts: readonly Cut[],
+  reading = VERIFIED,
+): AsyncGenerator<EncodedPacket, void> {
   let offset = 0;
   for (const { start, end } of parts) {
-    const options = { verifyKeyPackets: true };
-    const key = (await sink.getKeyPacket(start + SLIVER, options)) ?? (await sink.getFirstKeyPacket(options))!;
+    const key = (await sink.getKeyPacket(start + SLIVER, VERIFIED)) ?? (await sink.getFirstKeyPacket(VERIFIED))!;
     let late = 0;
-    for await (const packet of sink.packets(key, undefined, options)) {
+    for await (const packet of sink.packets(key, undefined, reading)) {
       if (packet.timestamp >= end - SLIVER) {
         if (++late >= LOOKAHEAD) break;
         continue;
@@ -255,14 +298,18 @@ async function* videoPackets(sink: EncodedPacketSink, parts: readonly Cut[]): As
 }
 
 /** Sound comes in packets that can't be cut either, so each goes to the part that has its middle. */
-async function* audioPackets(sink: EncodedPacketSink, parts: readonly Cut[]): AsyncGenerator<EncodedPacket, void> {
+async function* audioPackets(
+  sink: EncodedPacketSink,
+  parts: readonly Cut[],
+  reading: PacketRetrievalOptions = {},
+): AsyncGenerator<EncodedPacket, void> {
   let offset = 0;
   /** When packets differ in length, the first of a part can reach further back than the last of the part before. */
   let latest = 0;
   for (const { start, end } of parts) {
-    const first = (await sink.getPacket(start)) ?? (await sink.getFirstPacket());
+    const first = (await sink.getPacket(start, reading)) ?? (await sink.getFirstPacket(reading));
     if (!first) return;
-    for await (const packet of sink.packets(first)) {
+    for await (const packet of sink.packets(first, undefined, reading)) {
       const middle = packet.timestamp + packet.duration / 2;
       if (middle >= end) break;
       if (middle < start) continue;

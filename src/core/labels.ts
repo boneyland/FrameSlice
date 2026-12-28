@@ -1,8 +1,15 @@
 import type { Rect, Size } from './geometry';
 import { formatTime } from './time';
 
-/** What the export will be, such as "720 × 720, 0:24.00". */
-export const resultSummary = ({ width, height }: Size, length: number): string => `${width} × ${height}, ${formatTime(length)}`;
+/** What the export will be, such as "720 × 720, 0:24.00, about 41.2 MB". `bytes` is null when it can't be told. */
+export const resultSummary = ({ width, height }: Size, length: number, bytes: number | null = null): string =>
+  `${width} × ${height}, ${formatTime(length)}${bytes === null ? '' : `, about ${formatBytes(bytes)}`}`;
+
+export function formatBytes(bytes: number): string {
+  if (bytes < 1e6) return `${Math.max(1, Math.round(bytes / 1e3))} kB`;
+  if (bytes < 1e9) return `${(bytes / 1e6).toFixed(1)} MB`;
+  return `${(bytes / 1e9).toFixed(2)} GB`;
+}
 
 /**
  * Says what a copy adds to what was asked for, in seconds, as it can only start at key frames and needs a picture. Leaves

@@ -73,6 +73,22 @@ test('a note says how early the result starts, and the length counts it', async 
   await expect(page.locator('#summary')).toContainText('0:03.00');
 });
 
+test('about how large the file will be is shown for the original quality only', async ({ page }) => {
+  await openApp(page);
+  const summary = page.locator('#summary');
+  await page.selectOption('#container', 'webm');
+  await expect(summary).not.toContainText('about');
+  await page.selectOption('#quality', 'original');
+  await expect(summary).toContainText(/, about \d+ kB$/);
+  const whole = await summary.textContent();
+  await page.fill('#trim-end-time', '2');
+  await page.press('#trim-end-time', 'Enter');
+  await expect(summary).toContainText(/0:02\.\d+, about \d+ kB$/);
+  expect(await summary.textContent()).not.toBe(whole);
+  await page.selectOption('#quality', 'low');
+  await expect(summary).not.toContainText('about');
+});
+
 test('only the latest trim counts', async ({ page }) => {
   await chooseOriginal(page);
   await trimStart(page, '1');

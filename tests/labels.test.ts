@@ -1,9 +1,18 @@
 import { expect, it } from 'vitest';
-import { cropTag, copyLabel, loadingLabel, resultSummary } from '../src/core/labels';
+import { cropTag, copyLabel, formatBytes, loadingLabel, resultSummary } from '../src/core/labels';
 
 it('sums up the result', () => {
   expect(resultSummary({ width: 720, height: 720 }, 24)).toBe('720 × 720, 0:24.00');
   expect(resultSummary({ width: 1920, height: 1080 }, 3723.45)).toBe('1920 × 1080, 1:02:03.45');
+});
+
+it('adds about how large the result will be, when that is known', () => {
+  expect(resultSummary({ width: 720, height: 720 }, 24, 41_240_000)).toBe('720 × 720, 0:24.00, about 41.2 MB');
+  expect(resultSummary({ width: 720, height: 720 }, 24, null)).toBe('720 × 720, 0:24.00');
+});
+
+it('writes sizes in the unit that suits them', () => {
+  expect([10, 57_267, 41_240_000, 2_345_000_000].map(formatBytes)).toEqual(['1 kB', '57 kB', '41.2 MB', '2.35 GB']);
 });
 
 it('describes the crop while it changes', () => {
