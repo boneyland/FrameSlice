@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ffmpegArgs, ffmpegCommand, openInputs, quote, videoFilters, type Recipe } from '../src/core/ffmpeg-command';
+import { commandBlocker, ffmpegArgs, ffmpegCommand, openInputs, quote, videoFilters, type Recipe } from '../src/core/ffmpeg-command';
 
 const plain: Recipe = {
   source: { width: 1280, height: 720 },
@@ -13,6 +13,7 @@ const plain: Recipe = {
   quality: 'high',
   reduceNoise: false,
   removeSound: false,
+  copy: false,
 };
 
 describe('filters', () => {
@@ -47,7 +48,7 @@ describe('command', () => {
       'posix',
     );
     expect(command).toBe(
-      "ffmpeg -ss 1.5 -t 2.5 -i 'my clip.mov' -map 0:v:0 -map '0:a:0?' " +
+      "ffmpeg -ss 1.5 -t 2.5 -i 'my clip.mov' -map 0:V:0 -map '0:a:0?' " +
         "-vf 'fps=15,transpose=clock,hflip,crop=400:800:60:100,scale=360:720,setsar=1' " +
         "-c:v libx264 -crf 18 -preset medium -pix_fmt yuv420p -c:a aac -b:a 192k -movflags +faststart 'my clip-edited.mp4'",
     );
@@ -55,7 +56,7 @@ describe('command', () => {
   it('joins parts, with or without sound', () => {
     const parts = [{ file: 0, start: 1, end: 2 }, { file: 0, start: 5, end: 7.5 }];
     expect(ffmpegCommand({ ...plain, parts, frameRate: 15 }, ['a.mov'], 'b.mp4', 'posix')).toContain(
-      "ffmpeg -ss 1 -t 6.5 -i a.mov -filter_complex '[0:v:0]split=2[vin0][vin1];" +
+      "ffmpeg -ss 1 -t 6.5 -i a.mov -filter_complex '[0:V:0]split=2[vin0][vin1];" +
         '[vin0]trim=0:1,setpts=PTS-0/TB[v0];[vin1]trim=4:6.5,setpts=PTS-4/TB[v1];' +
         '[0:a:0]asplit=2[ain0][ain1];[ain0]atrim=0:1,asetpts=PTS-0/TB[a0];[ain1]atrim=4:6.5,asetpts=PTS-4/TB[a1];' +
         "[v0][a0][v1][a1]concat=n=2:v=1:a=1[joined][a];[joined]fps=15[v]' -map '[v]' -map '[a]' -c:v",
@@ -66,8 +67,61 @@ describe('command', () => {
   it('opens each part separately when they play out of order', () => {
     const parts = [{ file: 0, start: 5, end: 7.5 }, { file: 0, start: 1, end: 2 }];
     expect(ffmpegCommand({ ...plain, parts }, ['a.mov'], 'b.mp4', 'posix')).toContain(
-      "ffmpeg -ss 5 -t 2.5 -i a.mov -ss 1 -t 1 -i a.mov -filter_complex '[0:v:0][0:a:0][1:v:0][1:a:0]concat=n=2:v=1:a=1[v][a]' -map '[v]' -map '[a]'",
+      "ffmpeg -ss 5 -t 2.5 -i a.mov -ss 1 -t 1 -i a.mov -filter_complex '[0:V:0][0:a:0][1:V:0][1:a:0]concat=n=2:v=1:a=1[v][a]' -map '[v]' -map '[a]'",
     );
+  });
+  it('goes by the times in files that don’t start at zero', () => {
+    const late: Recipe = { ...plain, inputs: [{ ...plain.inputs[0]!, startTime: 3 }] };
+    const [a, b] = [{ file: 0, start: 5, end: 7 }, { file: 0, start: 8, end: 9 }];
+    const command = (parts: Recipe['parts'], copy = false) => ffmpegCommand({ ...late, parts, copy }, ['a.mkv'], 'b.mp4', 'posix');
+    expect(command(null)).not.toContain('-seek_timestamp');
+    expect(command([a])).toContain('ffmpeg -seek_timestamp 1 -ss 5 -t 2 -i a.mkv ');
+    expect(command([a], true)).toContain('ffmpeg -seek_timestamp 1 -ss 5 -t 2 -i a.mkv ');
+    expect(command([a, b])).toContain('ffmpeg -seek_timestamp 1 -ss 5 -t 4 -i a.mkv ');
+    expect(command([b, a])).toContain('ffmpeg -seek_timestamp 1 -ss 8 -t 1 -i a.mkv -seek_timestamp 1 -ss 5 -t 2 -i a.mkv ');
+  });
+  it('picks the tracks that the app uses, however the parts are opened', () => {
+    const inputs = [{ ...plain.inputs[0]!, videoStream: 'V:1', audioStream: 'a:2' }];
+    const [a, b] = [{ file: 0, start: 1, end: 2 }, { file: 0, start: 5, end: 7 }];
+    const command = (change: Partial<Recipe>) => ffmpegCommand({ ...plain, inputs, ...change }, ['a.mkv', 'c.mkv'], 'b.mp4', 'posix');
+    for (const parts of [null, [a]]) for (const copy of [false, true]) {
+      expect(command({ parts, copy })).toContain(" -map 0:V:1 -map '0:a:2?' ");
+    }
+    expect(command({ parts: [b, a], copy: true })).toContain(" -map 0:V:1 -map '0:a:2?' ");
+    expect(command({ parts: [a, b] })).toMatch(/\[0:V:1\]split=2.*\[0:a:2\]asplit=2/);
+    expect(command({ parts: [b, a] })).toContain('[0:V:1][0:a:2][1:V:1][1:a:2]concat');
+    const joined = command({ inputs: [...inputs, plain.inputs[0]!], parts: [a, { ...b, file: 1 }] });
+    expect(joined).toMatch(/\[0:V:1\]setsar.*\[1:V:0\]setsar.*\[v0\]\[0:a:2\]\[v1\]\[1:a:0\]concat/);
+  });
+  it('keeps sound from before the picture, which seeking would lose', () => {
+    const inputs = [{ ...plain.inputs[0]!, startTime: 3, pictureStart: 4.5 }];
+    const command = (parts: [number, number][], change: Partial<Recipe> = {}) =>
+      ffmpegCommand({ ...plain, inputs, parts: parts.map(([start, end]) => ({ file: 0, start, end })), ...change }, ['a.mkv'], 'b.mp4', 'posix');
+    for (const copy of [false, true]) {
+      expect(command([[3.5, 6]], { copy })).toContain('ffmpeg -i a.mkv -ss 0.5 -t 2.5 -map');
+      expect(command([[3, 6]], { copy })).toContain('ffmpeg -i a.mkv -t 3 -map');
+      expect(command([[4.5, 6]], { copy })).toContain('ffmpeg -seek_timestamp 1 -ss 4.5 -t 1.5 -i a.mkv ');
+    }
+    // Copying would lose the first frames when cut between when they're decoded and shown.
+    expect(command([[4.4, 6]], { copy: true })).toContain('-ss 4.4 -t 1.6 -i a.mkv ');
+    expect(command([[3.5, 4], [5, 6]])).toMatch(/ffmpeg -t 3 -i a\.mkv .*\[vin0\]trim=0\.5:1,.*\[ain1\]atrim=2:3,/);
+    expect(command([[5, 6], [3.2, 3.5]])).toContain(
+      "ffmpeg -seek_timestamp 1 -ss 5 -t 1 -i a.mkv -t 0.5 -i a.mkv -filter_complex '[1:V:0]trim=0.2:0.5,setpts=PTS-0.2/TB[v1];" +
+        "[1:a:0]atrim=0.2:0.5,asetpts=PTS-0.2/TB[a1];[0:V:0][0:a:0][v1][a1]concat",
+    );
+  });
+  it('starts reading early where FFmpeg can’t find key frames', () => {
+    const inputs = [{ ...plain.inputs[0]!, startTime: 1.4, pictureStart: 1.5, lacksIndex: true }];
+    const command = (parts: [number, number][], change: Partial<Recipe> = {}) =>
+      ffmpegCommand({ ...plain, inputs, parts: parts.map(([start, end]) => ({ file: 0, start, end })), ...change }, ['a.ts'], 'b.mp4', 'posix');
+    expect(command([[20, 23]])).toContain('ffmpeg -seek_timestamp 1 -ss 10 -i a.ts -ss 10 -t 3 -map');
+    expect(command([[5.4, 8]])).toContain('ffmpeg -i a.ts -ss 4 -t 2.6 -map');
+    expect(command([[20, 21], [30, 31]])).toMatch(/ffmpeg -seek_timestamp 1 -ss 10 -t 21 -i a\.ts .*trim=10:11,.*trim=20:21,/);
+    expect(command([[30, 31], [20, 21]])).toMatch(/-ss 20 -t 11 -i a\.ts -seek_timestamp 1 -ss 10 -t 11 -i a\.ts .*\[0:V:0\]trim=10:11,.*\[1:V:0\]trim=10:11,/);
+    // Copies start right at a key frame, which is found but for the first.
+    expect(command([[20, 23]], { copy: true })).toContain('ffmpeg -seek_timestamp 1 -ss 20 -t 3 -i a.ts -map');
+    expect(command([[1.5, 4.4]], { copy: true })).toContain('ffmpeg -i a.ts -t 3 -map');
+    expect(commandBlocker({ ...plain, inputs, copy: true, parts: [{ file: 0, start: 5, end: 6 }, { file: 0, start: 2, end: 3 }] })).toContain('can’t join parts');
   });
   it('goes easy on threads when many inputs are open in WebAssembly', () => {
     const parts = [{ file: 0, start: 5, end: 7 }, { file: 0, start: 1, end: 2 }];
@@ -80,8 +134,8 @@ describe('command', () => {
     const second = { width: 640, height: 480, squarePixels: true, hasAudio: false, frameRate: 60 };
     const parts = [{ file: 0, start: 0, end: 3 }, { file: 1, start: 1, end: 2 }];
     expect(ffmpegCommand({ ...plain, inputs: [...plain.inputs, second], parts }, ['a.mov', 'c.webm'], 'b.mp4', 'posix')).toContain(
-      "ffmpeg -ss 0 -t 3 -i a.mov -ss 1 -t 1 -i c.webm -filter_complex '[0:v:0]setsar=1[v0];" +
-        '[1:v:0]scale=960:720,pad=1280:720:160:0,setsar=1[v1];anullsrc=r=48000:cl=stereo,atrim=0:1[a1];' +
+      "ffmpeg -ss 0 -t 3 -i a.mov -ss 1 -t 1 -i c.webm -filter_complex '[0:V:0]setsar=1[v0];" +
+        '[1:V:0]scale=960:720,pad=1280:720:160:0,setsar=1[v1];anullsrc=r=48000:cl=stereo,atrim=0:1[a1];' +
         "[v0][0:a:0][v1][a1]concat=n=2:v=1:a=1[joined][a];[joined]fps=60[v]'",
     );
   });
@@ -98,7 +152,7 @@ describe('command', () => {
   it('makes silent, looping WebP animations', () => {
     const webp: Recipe = { ...plain, container: 'webp', frameRate: 15 };
     expect(ffmpegCommand(webp, ['a.mov'], 'b.webp', 'posix')).toBe(
-      'ffmpeg -i a.mov -map 0:v:0 -vf fps=15 -c:v libwebp_anim -quality 75 -compression_level 6 -pix_fmt bgra -loop 0 b.webp',
+      'ffmpeg -i a.mov -map 0:V:0 -vf fps=15 -c:v libwebp_anim -quality 75 -compression_level 6 -pix_fmt bgra -loop 0 b.webp',
     );
     const parts = [{ file: 0, start: 1, end: 2 }, { file: 0, start: 5, end: 7 }];
     for (const order of [parts, [...parts].reverse()]) {
@@ -108,7 +162,7 @@ describe('command', () => {
   it('leaves sound out when asked, however the parts are opened', () => {
     const muted: Recipe = { ...plain, removeSound: true };
     expect(ffmpegCommand(muted, ['a.mov'], 'b.mp4', 'posix')).toBe(
-      'ffmpeg -i a.mov -map 0:v:0 -c:v libx264 -crf 18 -preset medium -pix_fmt yuv420p -movflags +faststart b.mp4',
+      'ffmpeg -i a.mov -map 0:V:0 -c:v libx264 -crf 18 -preset medium -pix_fmt yuv420p -movflags +faststart b.mp4',
     );
     const early = { file: 0, start: 1, end: 2 };
     const late = { file: 0, start: 5, end: 7 };
@@ -136,5 +190,66 @@ describe('command', () => {
     expect(quote('a b.mp4', 'windows')).toBe('"a b.mp4"');
     expect(quote('$(x) it’s.mp4', 'windows')).toBe("'$(x) it’’s.mp4'");
     expect(ffmpegCommand(plain, ['-clip.mp4'], 'a:b.mp4', 'posix')).toMatch(/-i \.\/-clip\.mp4 .* \.\/a:b\.mp4$/);
+  });
+});
+
+describe('copying', () => {
+  const copied: Recipe = { ...plain, copy: true };
+  const command = (recipe: Recipe, name = 'a.mp4') => ffmpegCommand(recipe, [name], 'b.mp4', 'posix');
+  it('leaves everything as it is', () => {
+    expect(command(copied)).toBe("ffmpeg -i a.mp4 -map 0:V:0 -map '0:a:0?' -c copy -movflags +faststart b.mp4");
+  });
+  it('cuts one part', () => {
+    expect(command({ ...copied, parts: [{ file: 0, start: 2, end: 5 }], removeSound: true })).toBe(
+      'ffmpeg -ss 2 -t 3 -i a.mp4 -map 0:V:0 -c copy -movflags +faststart b.mp4',
+    );
+  });
+  it('gives H.265 the name that Apple’s players know, in MP4', () => {
+    const hevc: Recipe = { ...copied, inputs: [{ ...plain.inputs[0]!, codec: 'hevc' }] };
+    expect(command(hevc)).toContain('-c copy -tag:v hvc1 ');
+    expect(command({ ...hevc, container: 'webm' })).not.toContain('-tag');
+    expect(command({ ...hevc, copy: false })).not.toContain('-tag');
+  });
+  it('can’t join parts of a file with hidden footage before its start', () => {
+    const inputs = [{ ...plain.inputs[0]!, pictureStart: -1.5 }];
+    const parts = [{ file: 0, start: 4, end: 5 }, { file: 0, start: 0, end: 1 }];
+    expect(commandBlocker({ ...copied, inputs, parts })).toContain('can’t join parts');
+    expect(commandBlocker({ ...copied, inputs, parts: parts.slice(1) })).toBeNull();
+    expect(commandBlocker({ ...copied, inputs, parts: null })).toBeNull();
+    expect(commandBlocker({ ...copied, parts })).toBeNull();
+    expect(commandBlocker({ ...plain, inputs, parts })).toBeNull();
+  });
+  it('can’t join parts from before the picture begins, unless that is only a moment', () => {
+    const inputs = [{ ...plain.inputs[0]!, pictureStart: 1.5 }];
+    const parts = [{ file: 0, start: 2, end: 3 }, { file: 0, start: 0.2, end: 0.5 }];
+    expect(commandBlocker({ ...copied, inputs, parts })).toContain('its picture starts later than its sound');
+    expect(commandBlocker({ ...copied, inputs, parts: parts.slice(1) })).toBeNull();
+    expect(commandBlocker({ ...copied, inputs, parts: [parts[0]!, parts[0]!] })).toBeNull();
+    expect(commandBlocker({ ...copied, inputs: [{ ...inputs[0]!, pictureStart: 0.3 }], parts })).toBeNull();
+    expect(commandBlocker({ ...plain, inputs, parts })).toBeNull();
+  });
+  it('rounds starts up, as the key frame before would be used otherwise', () => {
+    expect(command({ ...copied, parts: [{ file: 0, start: 4.0234, end: 6 }] })).toContain('-ss 4.024 -t 1.976 ');
+    // Rounding errors aren't worth a millisecond.
+    expect(command({ ...copied, parts: [{ file: 0, start: 2.0000000001, end: 6 }] })).toContain('-ss 2 -t 4 ');
+  });
+  it('joins parts through a list inside the command', () => {
+    const parts = [{ file: 0, start: 4, end: 5.6 }, { file: 0, start: 0, end: 1.6 }];
+    const text = command({ ...copied, parts }, "it's é.mp4");
+    const [, list] = /^ffmpeg -f concat -safe 0 -protocol_whitelist file,data -i 'data:text\/plain;base64,([\w+/=]+)' -map 0:V:0 -map '0:a:0\?' -c copy -movflags \+faststart b.mp4$/.exec(
+      text.replace("'file,data'", 'file,data'),
+    )!;
+    expect(new TextDecoder().decode(Uint8Array.from(atob(list!), (char) => char.charCodeAt(0)))).toBe(
+      `ffconcat version 1.0
+file 'file:it'\\''s é.mp4'
+inpoint 4
+outpoint 5.6
+duration 1.6
+file 'file:it'\\''s é.mp4'
+inpoint 0
+outpoint 1.6
+duration 1.6
+`,
+    );
   });
 });

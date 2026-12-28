@@ -1,22 +1,44 @@
-import { ffmpegCommand, type Shell } from '../core/ffmpeg-command';
+import { commandBlocker, ffmpegCommand, type Shell } from '../core/ffmpeg-command';
 import { exportName } from '../media/destination';
 import type { Clip } from '../media/clip';
 import type { Editor, SourceInfo } from '../state/editor';
+import { commandParts, type CopyPlan } from '../media/export/copy';
+import type { OnCopyPlan } from './copy-plan';
 import { byId } from './dom';
 
 const shell: Shell = /Windows/.test(navigator.userAgent) ? 'windows' : 'posix';
 
 /** Shows the current edit as a command for the user's own FFmpeg. */
-export function mountCommand(clips: ReadonlyMap<SourceInfo, Clip>, editor: Editor, signal: AbortSignal) {
+export function mountCommand(clips: ReadonlyMap<SourceInfo, Clip>, editor: Editor, onCopyPlan: OnCopyPlan, signal: AbortSignal) {
   const field = byId<HTMLTextAreaElement>('command');
   const button = byId<HTMLButtonElement>('copy-command');
+  const note = byId('command-note');
+  const encodes =
+    'Applies the same edits with your own FFmpeg, but compresses the video differently. File size and quality won’t match Export, and the codec may differ too. Run it in the folder that holds the video.';
   let timer = 0;
+  let plan: CopyPlan | null = null;
+  let problem: string | null = null;
 
-  editor.subscribe(({ files, container }) => {
+  const show = () => {
+    const { recipe } = editor;
+    const { files, container, copy } = editor.state;
     const names = files.map((file) => clips.get(file)!.file.name);
-    field.value = ffmpegCommand(editor.recipe, names, exportName(names[0]!, container), shell);
+    const parts = commandParts(recipe.parts, plan);
+    const blocker = problem ?? (plan && commandBlocker({ ...recipe, parts }));
+    // Until the key frames to start at are known, there is no command to give.
+    button.disabled = blocker !== null || (copy && !plan);
+    field.value = button.disabled ? '' : ffmpegCommand({ ...recipe, parts }, names, exportName(names[0]!, container), shell);
+    const joins = copy && (parts?.length ?? 1) > 1 ? ' Joins may stutter for a frame.' : '';
+    const copies = `Copies the video without compressing it again, like Export. Run it in the folder that holds the video.${joins}`;
+    note.textContent = blocker ?? (copy ? copies : encodes);
     button.textContent = 'Copy';
+  };
+  onCopyPlan((next, why) => {
+    plan = next;
+    problem = why;
+    show();
   });
+  editor.subscribe(show);
 
   button.addEventListener(
     'click',

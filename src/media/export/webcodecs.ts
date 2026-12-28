@@ -8,6 +8,8 @@ import {
   VideoSampleSource,
   type VideoSample,
   WebMOutputFormat,
+  type Input,
+  type OutputFormat,
   type DiscardedTrack,
   type VideoCodec,
 } from 'mediabunny';
@@ -187,6 +189,14 @@ export async function needsRedraw(codec: VideoCodec, { track, info }: Clip, reci
   }
 }
 
+/** Keeps what the file says about itself, such as its title. */
+export async function copyTags(input: Input, output: Output, format: OutputFormat) {
+  const { creationTime: _, raw, ...tags } = await input.getMetadataTags();
+  // Raw tags only make sense in the format they came from.
+  const sameFormat = (await input.getFormat()).mimeType === format.mimeType;
+  output.setMetadataTags(sameFormat ? { ...tags, raw } : tags);
+}
+
 /**
  * The same, frame by frame, for settings that Conversion can't pass on. It only does the sound here, which it copies as it
  * is when it can.
@@ -197,10 +207,7 @@ async function exportFrames(codec: VideoCodec, { clips, recipe, destination, sig
   const format = outputFormat(container, destination.streaming);
   const output = new Output({ format, target: destination.target });
 
-  const { creationTime: _, raw, ...tags } = await input.getMetadataTags();
-  // Raw tags only make sense in the format they came from.
-  const sameFormat = (await input.getFormat()).mimeType === format.mimeType;
-  output.setMetadataTags(sameFormat ? { ...tags, raw } : tags);
+  await copyTags(input, output, format);
 
   const encoder = frameEncoder(codec, recipe, await needsRedraw(codec, clips[0]!, recipe));
   output.addVideoTrack(encoder.source, { frameRate: frameRate ?? undefined });

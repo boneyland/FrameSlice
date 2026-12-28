@@ -5,10 +5,12 @@ import { formatTime } from '../core/time';
 import type { Clip } from '../media/clip';
 import { chooseDestination, type Destination } from '../media/destination';
 import { canReadAll, chooseEngine, ExportError, runnerFor, type Engine } from '../media/export';
+import type { CopyPlan } from '../media/export/copy';
 import type { ExportRequest } from '../media/export/types';
 import { urgently } from '../media/priority';
 import { shownFrame } from '../media/shown-frame';
 import type { Editor, SourceInfo } from '../state/editor';
+import type { OnCopyPlan } from './copy-plan';
 import { byId } from './dom';
 import { mayUseFfmpeg } from './ffmpeg-consent';
 import { setLocked } from './locked';
@@ -19,7 +21,13 @@ const codecNames: Record<string, string> = { avc: 'H.264', hevc: 'H.265', vp9: '
 
 const formatNames: Record<Container, string> = { mp4: 'MP4', webm: 'WebM', webp: 'WebP' };
 
-export function mountExport(clips: ReadonlyMap<SourceInfo, Clip>, editor: Editor, player: Player, signal: AbortSignal) {
+export function mountExport(
+  clips: ReadonlyMap<SourceInfo, Clip>,
+  editor: Editor,
+  player: Player,
+  onCopyPlan: OnCopyPlan,
+  signal: AbortSignal,
+) {
   const start = byId<HTMLButtonElement>('export');
   const saveFrame = byId<HTMLButtonElement>('save-frame');
   const cancel = byId<HTMLButtonElement>('cancel');
@@ -67,9 +75,19 @@ export function mountExport(clips: ReadonlyMap<SourceInfo, Clip>, editor: Editor
   setRunning(false);
   setBusy(false);
   mountEngineNote(clips, editor, signal);
-  editor.subscribe(({ container, parts }) => {
+  let plan: CopyPlan | null = null;
+  const summarise = () => {
+    const { copy, parts } = editor.state;
+    // Only encoding rounds odd sizes.
+    summary.textContent = resultSummary(copy ? editor.source : editor.output, plan?.length ?? totalLength(parts));
+  };
+  onCopyPlan((next) => {
+    plan = next;
+    summarise();
+  });
+  editor.subscribe(({ container }) => {
     start.textContent = `Export ${formatNames[container]}`;
-    summary.textContent = resultSummary(editor.output, totalLength(parts));
+    summarise();
     // "Saved" mustn't stay beside an edit that hasn't been.
     if (!current && status.textContent && wanted() !== shownFor) say('');
   });
@@ -188,7 +206,7 @@ function mountEngineNote(clips: ReadonlyMap<SourceInfo, Clip>, editor: Editor, s
     const { container, output, quality } = recipe;
     const length = recipe.parts ? totalLength(recipe.parts) : editor.duration;
     const long = container === 'webp' && length > LONG_ANIMATION;
-    const key = `${container} ${long} ${output.width}x${output.height} ${quality} ${canReadAll(used)} ${openInputs(recipe)} ${recipe.frameRate}`;
+    const key = `${container} ${long} ${output.width}x${output.height} ${quality} ${canReadAll(used)} ${openInputs(recipe)} ${recipe.frameRate} ${recipe.copy}`;
     if (key === shown) return;
     shown = key;
     const engine = await chooseEngine(used, recipe);
@@ -199,6 +217,7 @@ function mountEngineNote(clips: ReadonlyMap<SourceInfo, Clip>, editor: Editor, s
 }
 
 function describe(engine: Engine, { container }: Recipe, long: boolean): string {
+  if (engine.kind === 'copy') return '';
   if (engine.kind === 'ffmpeg') {
     const threads = engine.threads > 1 ? `${engine.threads} threads` : 'one thread';
     if (container === 'webp') {

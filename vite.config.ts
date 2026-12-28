@@ -83,6 +83,8 @@ export default defineConfig({
     __COMMIT__: JSON.stringify(commit()),
   },
   worker: { format: 'es' },
+  // Clips for the tests. Vite knows the other video formats by itself.
+  assetsInclude: ['**/*.mkv', '**/*.m2t'],
   // Pre-bundling breaks the address of its worker script.
   optimizeDeps: { exclude: ['@ffmpeg/ffmpeg'] },
   server: { headers },

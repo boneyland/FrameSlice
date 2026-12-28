@@ -17,7 +17,7 @@ import { totalLength, type Cut } from '../../core/parts';
 import type { Clip } from '../clip';
 import { convertedAudio, joinedAudio, joinedVideo, type AudioShape } from './retime';
 import { ExportError, type RunExport } from './types';
-import { frameEncoder, lostAudioWarning, needsRedraw, outputFormat, pickCodec } from './webcodecs';
+import { copyTags, frameEncoder, lostAudioWarning, needsRedraw, outputFormat, pickCodec } from './webcodecs';
 
 /** One output track: where its samples come from, and the encoder they go to. */
 type Lane<T extends VideoSample | AudioSample = VideoSample | AudioSample> = {
@@ -35,8 +35,7 @@ export const joinWithWebCodecs: RunExport = async ({ clips, recipe, destination,
 
   const format = outputFormat(container, destination.streaming);
   const output = new Output({ format, target: destination.target });
-  const { creationTime: _, ...tags } = await clips[0]!.input.getMetadataTags();
-  output.setMetadataTags(tags);
+  await copyTags(clips[0]!.input, output, format);
 
   // One encoder for all the parts, so frame rate changes run smoothly across the joins.
   // Several files are always redrawn, as their frames can differ in more than size.

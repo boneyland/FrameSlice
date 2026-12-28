@@ -1,3 +1,4 @@
+import { pictureOf, seekMode } from '../core/ffmpeg-command';
 import type { Size } from '../core/geometry';
 import type { Clip } from './clip';
 import { loadFfmpeg, mountInputs } from './export/ffmpeg';
@@ -29,8 +30,9 @@ async function openReader(
     const read: Reader = async (seek) => {
       // Pixels as they are, which needs no decoding here. With -update, a later frame replaces the one before.
       const code = await ffmpeg.exec([
+        ...seekMode(clip.info),
         ...seek,
-        ...['-i', input, '-map', '0:v:0', '-vf', `scale=${width}:${height}`],
+        ...['-i', input, '-map', pictureOf(clip.info), '-vf', `scale=${width}:${height}`],
         ...['-c:v', 'rawvideo', '-pix_fmt', 'rgba', '-f', 'image2', '-update', '1'],
         ...(seek.includes('-t') ? [] : ['-frames:v', '1']),
         output,
