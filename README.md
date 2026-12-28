@@ -22,6 +22,8 @@ npm run preview  # serve the build locally
 CHROMIUM=/path/to/chromium npm run test:browser
 ```
 
+Most of these tests use the development server. Those in `tests/browser/built-site.pw.ts` build the site to `dist/` first and test that, offline use included.
+
 ### On a phone
 
 Over USB, with [adb](https://developer.android.com/tools/adb) and USB debugging turned on:
