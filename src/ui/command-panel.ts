@@ -2,7 +2,7 @@ import { commandBlocker, ffmpegCommand, type Shell } from '../core/ffmpeg-comman
 import { exportName } from '../media/destination';
 import type { Clip } from '../media/clip';
 import type { Editor, SourceInfo } from '../state/editor';
-import type { CopyPlan } from '../media/export/copy';
+import { commandParts, type CopyPlan } from '../media/export/copy';
 import type { OnCopyPlan } from './copy-plan';
 import { byId } from './dom';
 
@@ -23,8 +23,7 @@ export function mountCommand(clips: ReadonlyMap<SourceInfo, Clip>, editor: Edito
     const { recipe } = editor;
     const { files, container, copy } = editor.state;
     const names = files.map((file) => clips.get(file)!.file.name);
-    // The whole file needs no times.
-    const parts = recipe.parts && plan ? plan.parts : recipe.parts;
+    const parts = commandParts(recipe.parts, plan);
     const blocker = problem ?? (plan && commandBlocker({ ...recipe, parts }));
     // Until the key frames to start at are known, there is no command to give.
     button.disabled = blocker !== null || (copy && !plan);

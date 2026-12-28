@@ -47,6 +47,8 @@ export async function openClip(file: File): Promise<Clip> {
         height,
         squarePixels: pixel.num === pixel.den,
         hasAudio: audio !== null,
+        videoTrack: track.number - 1,
+        audioTrack: audio ? audio.number - 1 : 0,
         duration,
         frameRate: stats.averagePacketRate,
         copies,

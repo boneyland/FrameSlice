@@ -23,6 +23,8 @@ export type CopyPlan = {
   early: number;
   /** How much that was cut out between two parts stays in, as there is no key frame to go on from, in seconds. */
   kept: number;
+  /** How much is added by going on to the first frame, when everything asked for ends before the picture begins, in seconds. */
+  late: number;
   length: number;
 };
 
@@ -48,19 +50,28 @@ export async function planCopy(track: InputVideoTrack, sound: InputAudioTrack | 
   const from = Math.min(...(await Promise.all(tracks.map((each) => each.getFirstTimestamp()))));
   const to = Math.max(...(await Promise.all(tracks.map((each) => each.computeDuration()))));
   // Whatever comes before zero isn't meant to be shown.
-  const wanted = cuts ?? [{ file: 0, start: Math.max(0, from), end: Infinity }];
+  const wanted = (cuts ?? [{ file: 0, start: Math.max(0, from), end: Infinity }]).map((cut) => ({ ...cut, end: Math.min(cut.end, to) }));
+  const first = await sink.getFirstKeyPacket({ verifyKeyPackets: true });
+  if (!first) throw new ExportError('This video can’t be copied as it is. Choose another quality.');
+  const hasPicture = ({ end }: Cut) => first.timestamp < end - SLIVER;
+  // A video needs at least one frame. The part that ends last is the nearest to it, and nothing else plays in between.
+  const extended = wanted.some(hasPicture) ? null : wanted.reduce((a, b) => (b.end > a.end ? b : a));
   const parts: Cut[] = [];
   let early = 0;
   let kept = 0;
+  let late = 0;
   /** Where the part before was to end. */
   let wantedEnd = Infinity;
-  for (const { file, start, end } of wanted) {
+  for (const cut of wanted) {
+    const { file, start, end } = cut;
     const before = await sink.getKeyPacket(start + SLIVER, { verifyKeyPackets: true });
-    const key = before ?? (await sink.getFirstKeyPacket({ verifyKeyPackets: true }));
-    if (!key) throw new ExportError('This video can’t be copied as it is. Choose another quality.');
     // Until the picture begins, there can only be sound.
-    const begin = before ? key.timestamp : Math.min(key.timestamp, Math.max(start, from));
-    const until = await endOfCopy(sink, key, Math.min(end, to));
+    const begin = before ? before.timestamp : Math.min(first.timestamp, Math.max(start, from));
+    const soundOnly = !hasPicture(cut) && cut !== extended;
+    // Nor is there any sound yet.
+    if (soundOnly && begin >= end) continue;
+    const until = soundOnly ? end : await endOfCopy(sink, before ?? first, end);
+    if (cut === extended) late = until - Math.max(begin, end);
     const last = parts.at(-1);
     if (last && start >= wantedEnd - SLIVER && begin <= last.end + SLIVER) {
       // Starting over at the key frame would show some footage twice, so what was cut out between the two stays in instead.
@@ -72,8 +83,15 @@ export async function planCopy(track: InputVideoTrack, sound: InputAudioTrack | 
     }
     wantedEnd = end;
   }
-  return { parts, early, kept, length: totalLength(parts) };
+  return { parts, early, kept, late, length: totalLength(parts) };
 }
+
+/**
+ * The parts for the FFmpeg command, given those asked for and what a copy will hold. A whole file needs none, unless its
+ * copy starts with footage from before zero, which FFmpeg would keep hidden.
+ */
+export const commandParts = (parts: readonly Cut[] | null, plan: CopyPlan | null) =>
+  plan && (parts || plan.parts[0]!.start < 0) ? plan.parts : parts;
 
 /** Where a copy from a key frame up to `end` really ends, once every frame that others need is in it. */
 async function endOfCopy(sink: EncodedPacketSink, first: EncodedPacket, end: number): Promise<number> {
@@ -98,8 +116,8 @@ async function endOfCopy(sink: EncodedPacketSink, first: EncodedPacket, end: num
   return finish > end && finish - end < LONG_FRAME ? finish : end;
 }
 
-/** What Mediabunny can put in an MP4, but hardly any player expects there. */
-const UNUSUAL_IN_MP4: readonly string[] = ['vp8', 'vorbis', ...PCM_AUDIO_CODECS];
+/** What Mediabunny can put in an MP4, but hardly any player expects there. FFmpeg refuses some of it too. */
+const UNUSUAL_IN_MP4: readonly string[] = ['prores', 'vp8', 'vorbis', 'dts', 'truehd', ...PCM_AUDIO_CODECS];
 
 /** Which formats can hold a file's picture and sound as they are. */
 export async function copyFits(input: Input, track: InputVideoTrack): Promise<Partial<Record<Container, CopyFit>>> {

@@ -1,6 +1,12 @@
 import { expect, test, type Page } from '@playwright/test';
 import { choose, openApp } from './app';
 
+declare global {
+  interface Window {
+    holdPlan: boolean;
+  }
+}
+
 const note = (page: Page) => page.locator('#quality-note');
 const original = (page: Page) => page.locator('#quality option[value=original]');
 
@@ -15,6 +21,20 @@ async function trimStart(page: Page, time: string) {
   await page.fill('#trim-start-time', time);
   await page.press('#trim-start-time', 'Enter');
 }
+
+/** Keeps the app from finding key frames, and so from planning a copy, while `holdPlan` is true. */
+const holdPlan = (page: Page) =>
+  page.evaluate(async () => {
+    window.holdPlan = true;
+    // By the very address the app loaded it from, or it would be another copy.
+    const { name } = performance.getEntriesByType('resource').find(({ name }) => name.includes('/deps/mediabunny.js'))!;
+    const { EncodedPacketSink } = await import(name);
+    const { getKeyPacket } = EncodedPacketSink.prototype;
+    EncodedPacketSink.prototype.getKeyPacket = async function (...args: unknown[]) {
+      while (window.holdPlan) await new Promise((resolve) => setTimeout(resolve, 20));
+      return getKeyPacket.apply(this, args);
+    };
+  });
 
 /** Has exports write to a file on disk, or what looks like one, which can be slow or full. */
 const saveTo = (page: Page, disk: 'slow' | 'full') =>
@@ -101,9 +121,12 @@ test('the command copies too', async ({ page }) => {
   await expect(page.locator('#command-note')).toHaveText(
     'Copies the video without compressing it again, like Export. Run it in the folder that holds the video.',
   );
+  await holdPlan(page);
   await trimStart(page, '1');
   // Its times aren't known yet.
   await expect(page.locator('#copy-command')).toBeDisabled();
+  await expect(command).toHaveValue('');
+  await page.evaluate(() => void (window.holdPlan = false));
   await expect(command).toHaveValue(/-ss 0 -t 4 -i a\.webm .*-c copy/);
   await expect(page.locator('#copy-command')).toBeEnabled();
 });

@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { Container, Recipe } from '../src/core/ffmpeg-command';
 import type { Cut } from '../src/core/parts';
 import type { Clip } from '../src/media/clip';
-import { copyFits, exportCopy, planCopy } from '../src/media/export/copy';
+import { commandParts, copyFits, exportCopy, planCopy } from '../src/media/export/copy';
 
 const FRAME = 1 / 25;
 
@@ -83,9 +83,57 @@ describe('planning a copy', () => {
     expect(plan.length).toBeCloseTo(2, 3);
     expect((await planFor('bframes.mp4', [part(0, 2)])).length).toBeCloseTo(2, 3);
   });
+  it.each<[Cut[], number, number]>([
+    [[part(0, 0.5)], 1.563, 1.063],
+    // The one that ends last is nearest to the picture.
+    [[part(0.6, 0.9), part(0, 0.3)], 1.263, 0.663],
+  ])('goes on to the first frame when parts %j all end before it, and says by how much', async (parts, length, late) => {
+    const plan = await planFor('late-picture.mkv', parts);
+    expect(plan.parts).toHaveLength(parts.length);
+    expect(plan).toMatchObject({ early: 0, kept: 0, late: expect.closeTo(late, 3), length: expect.closeTo(length, 3) });
+  });
+  it.each([
+    [[part(2, 3), part(0.2, 0.5)], 0.477],
+    [[part(0.2, 0.5), part(2, 3)], 0.477],
+    [[part(0.2, 0.5), part(0.8, 3)], 0],
+  ])('ends a part before the picture on time when another of %j has some', async (parts, early) => {
+    const plan = await planFor('late-picture.mkv', parts);
+    expect(plan.parts).toHaveLength(2);
+    expect(plan.parts.find(({ start }) => start === 0.2)!.end).toBe(0.5);
+    expect(plan).toMatchObject({ early: expect.closeTo(early, 3), kept: 0, late: 0 });
+  });
+  it('leaves out parts from before anything begins', async () => {
+    const { track } = await clip('late-picture.mkv');
+    const plan = await planCopy(track, null, [part(2, 3), part(0, 0.5), part(3.2, 3.5)]);
+    expect(plan.parts).toEqual([{ file: 0, start: expect.closeTo(1.523, 3), end: expect.closeTo(3.5, 1) }]);
+    expect(plan.kept).toBeCloseTo(0.2, 5);
+    // Unless there would be no picture at all.
+    const single = await planCopy(track, null, [part(0, 0.5)]);
+    expect(single).toMatchObject({ early: 0, late: expect.closeTo(0.04, 3), length: expect.closeTo(0.04, 3) });
+  });
+  it('doesn’t count ends that are a few frames late', async () => {
+    const plan = await planFor('bframes.mp4', [part(2, 3.01)]);
+    expect(plan.parts[0]!.end).toBeGreaterThan(3.01);
+    expect(plan.late).toBe(0);
+  });
   it('adds up several parts', async () => {
     const plan = await planFor('bframes.mp4', [part(4.5, 5), part(0.3, 1)]);
     expect(plan.early).toBeCloseTo(0.8, 5);
+  });
+});
+
+describe('the parts for the FFmpeg command', () => {
+  it('are left out for a whole file, unless that would hide what the copy shows', async () => {
+    expect(commandParts(null, await planFor('bframes.mp4', null))).toBeNull();
+    const plan = await planFor('hidden.mp4', null);
+    expect(plan.early).toBeCloseTo(1.5, 5);
+    expect(commandParts(null, plan)).toBe(plan.parts);
+  });
+  it('start at key frames', async () => {
+    const parts = [part(3.5, 5)];
+    const plan = await planFor('bframes.mp4', parts);
+    expect(commandParts(parts, plan)).toBe(plan.parts);
+    expect(commandParts(parts, null)).toBe(parts);
   });
 });
 
@@ -118,6 +166,19 @@ describe('copying', () => {
     expect(Math.abs(last(heard).timestamp + last(heard).duration - length)).toBeLessThan(0.05);
     expect(await result.input.computeDuration()).toBeLessThan(length + 0.05);
     if (name === 'late-picture.mkv') expect(video[0]!.timestamp).toBeCloseTo(parts ? 1 : 1.5, 1);
+  });
+  it.each([
+    [[part(0, 0.5)], 1.523, 1.563],
+    [[part(2, 3), part(0.2, 0.5)], 0, 1.777],
+    [[part(0.2, 0.5), part(2, 3)], 0.3, 1.777],
+  ])('copies parts %j of a file whose picture starts late as planned', async (parts, picture, length) => {
+    const { video, sound } = await copy('late-picture.mkv', parts);
+    const plan = await planFor('late-picture.mkv', parts);
+    const heard = await packetsOf(sound!);
+    expect(plan.length).toBeCloseTo(length, 2);
+    expect(video[0]!.timestamp).toBeCloseTo(picture, 2);
+    expect(Math.abs(last(heard).timestamp + last(heard).duration - length)).toBeLessThan(0.03);
+    expect(last(video).timestamp + last(video).duration).toBeLessThan(length + 0.03);
   });
   it.each([2.06, 2.26, 2.58])('joins parts where a long sound packet follows a short one, at %d', async (end) => {
     const { sound } = await copy('vorbis.webm', [part(2, end), part(0.4, 1.5)], { container: 'webm' });
@@ -175,10 +236,20 @@ describe('what fits', () => {
     expect(await copyFits(input, track('vp8'))).toEqual({ mp4: 'picture', webm: 'yes' });
     expect(await copyFits(input, track('vp9'))).toEqual({ mp4: 'sound', webm: 'yes' });
   });
-  it.each(['pcm-s16', 'pcm-f32be', 'ulaw'])('keeps uncompressed sound (%s) out of MP4, which many players play without it', async (codec) => {
+  it('keeps ProRes out of MP4, where hardly anything plays it', async () => {
+    const { input, track } = await clip('bframes.mp4');
+    track.getCodec = async () => 'prores';
+    expect(await copyFits(input, track)).toEqual({ mp4: 'picture', webm: 'picture' });
+  });
+  it.each(['pcm-s16', 'pcm-f32be', 'ulaw', 'dts', 'truehd'])('keeps %s sound out of MP4, which many players play without it', async (codec) => {
     const input = { getPrimaryAudioTrack: async () => ({ getCodec: async () => codec }) } as unknown as Input;
     const { track } = await clip('bframes.mp4');
     expect(await copyFits(input, track)).toMatchObject({ mp4: 'sound' });
+  });
+  it.each(['aac', 'mp3', 'opus', 'flac', 'ac3', 'eac3'])('takes %s sound as MP4', async (codec) => {
+    const input = { getPrimaryAudioTrack: async () => ({ getCodec: async () => codec }) } as unknown as Input;
+    const { track } = await clip('bframes.mp4');
+    expect(await copyFits(input, track)).toMatchObject({ mp4: 'yes' });
   });
   it('takes VP9 as WebM', async () => {
     const { input, track } = await clip('vp9.webm');

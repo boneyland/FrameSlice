@@ -80,6 +80,19 @@ describe('command', () => {
     expect(command([a, b])).toContain('ffmpeg -seek_timestamp 1 -ss 5 -t 4 -i a.mkv ');
     expect(command([b, a])).toContain('ffmpeg -seek_timestamp 1 -ss 8 -t 1 -i a.mkv -seek_timestamp 1 -ss 5 -t 2 -i a.mkv ');
   });
+  it('picks the tracks that the app uses, however the parts are opened', () => {
+    const inputs = [{ ...plain.inputs[0]!, videoTrack: 1, audioTrack: 2 }];
+    const [a, b] = [{ file: 0, start: 1, end: 2 }, { file: 0, start: 5, end: 7 }];
+    const command = (change: Partial<Recipe>) => ffmpegCommand({ ...plain, inputs, ...change }, ['a.mkv', 'c.mkv'], 'b.mp4', 'posix');
+    for (const parts of [null, [a]]) for (const copy of [false, true]) {
+      expect(command({ parts, copy })).toContain(" -map 0:v:1 -map '0:a:2?' ");
+    }
+    expect(command({ parts: [b, a], copy: true })).toContain(" -map 0:v:1 -map '0:a:2?' ");
+    expect(command({ parts: [a, b] })).toMatch(/\[0:v:1\]split=2.*\[0:a:2\]asplit=2/);
+    expect(command({ parts: [b, a] })).toContain('[0:v:1][0:a:2][1:v:1][1:a:2]concat');
+    const joined = command({ inputs: [...inputs, plain.inputs[0]!], parts: [a, { ...b, file: 1 }] });
+    expect(joined).toMatch(/\[0:v:1\]setsar.*\[1:v:0\]setsar.*\[v0\]\[0:a:2\]\[v1\]\[1:a:0\]concat/);
+  });
   it('goes easy on threads when many inputs are open in WebAssembly', () => {
     const parts = [{ file: 0, start: 5, end: 7 }, { file: 0, start: 1, end: 2 }];
     const args = ffmpegArgs({ ...plain, parts }, ['in'], 'out', 'fast');

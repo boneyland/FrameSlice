@@ -4,8 +4,11 @@ import { formatTime } from './time';
 /** What the export will be, such as "720 × 720, 0:24.00". */
 export const resultSummary = ({ width, height }: Size, length: number): string => `${width} × ${height}, ${formatTime(length)}`;
 
-/** Says what a copy adds to what was asked for, in seconds, as it can only start at key frames. Leaves out next to nothing. */
-export function copyLabel({ early, kept }: { early: number; kept: number }, parts: number): string {
+/**
+ * Says what a copy adds to what was asked for, in seconds, as it can only start at key frames and needs a picture. Leaves
+ * out next to nothing.
+ */
+export function copyLabel({ early, kept, late }: { early: number; kept: number; late: number }, parts: number): string {
   const seconds = (length: number) => `${length.toFixed(1)} s`;
   const notes: string[] = [];
   if (early >= 0.05) {
@@ -16,6 +19,7 @@ export function copyLabel({ early, kept }: { early: number; kept: number }, part
     );
   }
   if (kept >= 0.05) notes.push(`${seconds(kept)} of removed footage stays in, as a cut can only end at a key frame.`);
+  if (late >= 0.05) notes.push(`Goes on for ${seconds(late)} more, as there is no picture before then.`);
   return notes.join(' ');
 }
 

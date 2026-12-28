@@ -14,6 +14,9 @@ export type CopyFit = 'yes' | 'picture' | 'sound' | 'rotation';
 export type RecipeInput = Size & {
   squarePixels: boolean;
   hasAudio: boolean;
+  /** Which of the file's video tracks to use, and which of its audio tracks, counting from zero. Left out for the first. */
+  videoTrack?: number;
+  audioTrack?: number;
   frameRate: number;
   /** When the first sound or picture comes, in seconds. Left out when that is zero. */
   startTime?: number;
@@ -96,6 +99,16 @@ const isSilent = ({ container, removeSound }: Recipe) => removeSound || containe
 
 const number = (value: number) => String(Number(value.toFixed(3)));
 
+/** What FFmpeg calls the picture and sound to use of a file, where `index` is its place among the inputs. */
+export const pictureOf = ({ videoTrack = 0 }: RecipeInput, index = 0) => `${index}:v:${videoTrack}`;
+const soundOf = ({ audioTrack = 0 }: RecipeInput, index = 0) => `${index}:a:${audioTrack}`;
+
+/** Picks the tracks of a single input. */
+const mapTracks = (recipe: Recipe, input: RecipeInput) => [
+  ...['-map', pictureOf(input)],
+  ...(isSilent(recipe) ? [] : ['-map', `${soundOf(input)}?`]),
+];
+
 /** What to scale a file by so that it fills, or sits centred in, the frame. Empty when it already matches. */
 function fitFilters(input: RecipeInput, frame: Size): string[] {
   const { x, y, width, height } = fitInside(input, frame);
@@ -157,13 +170,14 @@ function concat(recipe: Job, pads: string[], hasAudio: boolean): string[] {
 
 /** Cuts the parts out of one input and joins them. Times count from the start of the first part. */
 function splitGraph(recipe: Job, parts: readonly Cut[]): string {
-  const { hasAudio } = recipe.inputs[0]!;
+  const input = recipe.inputs[0]!;
+  const { hasAudio } = input;
   const origin = parts[0]!.start;
   const cut = (kind: 'v' | 'a') => {
     const prefix = kind === 'a' ? 'a' : '';
     const copies = parts.map((_, i) => `[${kind}in${i}]`).join('');
     return [
-      `[0:${kind}:0]${prefix}split=${parts.length}${copies}`,
+      `[${kind === 'a' ? soundOf(input) : pictureOf(input)}]${prefix}split=${parts.length}${copies}`,
       ...parts.map(({ start, end }, i) => {
         const from = number(start - origin);
         // Subtracting the cut time, not the first timestamp, keeps sound and picture in step.
@@ -182,13 +196,13 @@ function inputsGraph(recipe: Job, parts: readonly Cut[]): string {
   const prepared: string[] = [];
   const pads = parts.map(({ file, start, end }, i) => {
     const input = inputs[file]!;
-    let picture = `[${i}:v:0]`;
+    let picture = `[${pictureOf(input, i)}]`;
     if (inputs.length > 1) {
       prepared.push(`${picture}${[...fitFilters(input, source), 'setsar=1'].join(',')}[v${i}]`);
       picture = `[v${i}]`;
     }
     if (!hasAudio) return picture;
-    if (input.hasAudio) return `${picture}[${i}:a:0]`;
+    if (input.hasAudio) return `${picture}[${soundOf(input, i)}]`;
     prepared.push(`anullsrc=r=48000:cl=stereo,atrim=0:${number(end - start)}[a${i}]`);
     return `${picture}[a${i}]`;
   });
@@ -196,11 +210,13 @@ function inputsGraph(recipe: Job, parts: readonly Cut[]): string {
 }
 
 /**
- * FFmpeg counts from when a file starts, unlike the rest of the app, which goes by the times in it. Files that start
- * before zero don't need this, as FFmpeg counts from zero there.
+ * FFmpeg counts from when a file starts, unlike the rest of the app, which goes by the times in it. This goes before -ss
+ * to change that. Files that start before zero don't need it, as FFmpeg counts from zero there.
  */
-const seek = ({ startTime = 0 }: RecipeInput, start: number, end: number) => [
-  ...(startTime > 0 ? ['-seek_timestamp', '1'] : []),
+export const seekMode = ({ startTime = 0 }: RecipeInput) => (startTime > 0 ? ['-seek_timestamp', '1'] : []);
+
+const seek = (input: RecipeInput, start: number, end: number) => [
+  ...seekMode(input),
   ...['-ss', number(start), '-t', number(end - start)],
 ];
 
@@ -222,11 +238,12 @@ function inputArgs(recipe: Job, names: string[], effort: Effort): string[] {
   // Before -i, so FFmpeg jumps to the start rather than decoding up to it. Still frame-exact when encoding.
   if (!parts || parts.length === 1) {
     const cut = parts?.[0];
+    const file = cut?.file ?? 0;
     const filters = videoFilters(recipe);
     return [
-      ...(cut ? seek(inputs[cut.file]!, cut.start, cut.end) : []),
-      ...['-i', names[cut?.file ?? 0]!],
-      ...['-map', '0:v:0', ...(isSilent(recipe) ? [] : ['-map', '0:a:0?'])],
+      ...(cut ? seek(inputs[file]!, cut.start, cut.end) : []),
+      ...['-i', names[file]!],
+      ...mapTracks(recipe, inputs[file]!),
       ...(filters.length ? ['-vf', filters.join(',')] : []),
     ];
   }
@@ -279,7 +296,7 @@ function copyArgs(recipe: Recipe, name: string, output: string): string[] {
       : [...(first ? seek(source!, roundUp(first.start), first.end) : []), '-i', name];
   return [
     ...input,
-    ...['-map', '0:v:0', ...(isSilent(recipe) ? [] : ['-map', '0:a:0?'])],
+    ...mapTracks(recipe, source!),
     ...['-c', 'copy'],
     // Apple's players refuse H.265 under the name FFmpeg gives it.
     ...(container === 'mp4' && source!.codec === 'hevc' ? ['-tag:v', 'hvc1'] : []),
