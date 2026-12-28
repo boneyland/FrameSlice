@@ -1,5 +1,6 @@
 import { fitInside, type Orientation, type Rect, type Size } from './geometry';
 import type { Cut } from './parts';
+import type { Trim } from './time';
 
 /** WebP is an animation without sound, for use like a GIF. */
 export type Container = 'mp4' | 'webm' | 'webp';
@@ -14,14 +15,19 @@ export type CopyFit = 'yes' | 'picture' | 'sound' | 'rotation';
 export type RecipeInput = Size & {
   squarePixels: boolean;
   hasAudio: boolean;
-  /** Which of the file's video tracks to use, and which of its audio tracks, counting from zero. Left out for the first. */
-  videoTrack?: number;
-  audioTrack?: number;
+  /** What FFmpeg calls the tracks to use, within the file. Left out for the first of each kind. */
+  videoStream?: string;
+  audioStream?: string;
   frameRate: number;
   /** When the first sound or picture comes, in seconds. Left out when that is zero. */
   startTime?: number;
-  /** Whether there is picture from before zero, which isn't meant to be shown. Trimming without encoding leaves some. */
-  hidesStart?: boolean;
+  /**
+   * When the first picture comes, in seconds. Left out when that is zero. Pictures from before zero aren't meant to be
+   * shown. Trimming without encoding leaves some.
+   */
+  pictureStart?: number;
+  /** Whether the format doesn't say where the key frames are, as MPEG-TS doesn't. FFmpeg then doesn't start at one. */
+  lacksIndex?: boolean;
   /** As Mediabunny calls it. */
   codec?: string | null;
   /** Formats left out can't hold the picture. */
@@ -100,8 +106,8 @@ const isSilent = ({ container, removeSound }: Recipe) => removeSound || containe
 const number = (value: number) => String(Number(value.toFixed(3)));
 
 /** What FFmpeg calls the picture and sound to use of a file, where `index` is its place among the inputs. */
-export const pictureOf = ({ videoTrack = 0 }: RecipeInput, index = 0) => `${index}:v:${videoTrack}`;
-const soundOf = ({ audioTrack = 0 }: RecipeInput, index = 0) => `${index}:a:${audioTrack}`;
+export const pictureOf = ({ videoStream = 'V:0' }: RecipeInput, index = 0) => `${index}:${videoStream}`;
+const soundOf = ({ audioStream = 'a:0' }: RecipeInput, index = 0) => `${index}:${audioStream}`;
 
 /** Picks the tracks of a single input. */
 const mapTracks = (recipe: Recipe, input: RecipeInput) => [
@@ -172,7 +178,7 @@ function concat(recipe: Job, pads: string[], hasAudio: boolean): string[] {
 function splitGraph(recipe: Job, parts: readonly Cut[]): string {
   const input = recipe.inputs[0]!;
   const { hasAudio } = input;
-  const origin = parts[0]!.start;
+  const origin = originOf(input, parts[0]!.start);
   const cut = (kind: 'v' | 'a') => {
     const prefix = kind === 'a' ? 'a' : '';
     const copies = parts.map((_, i) => `[${kind}in${i}]`).join('');
@@ -197,12 +203,27 @@ function inputsGraph(recipe: Job, parts: readonly Cut[]): string {
   const pads = parts.map(({ file, start, end }, i) => {
     const input = inputs[file]!;
     let picture = `[${pictureOf(input, i)}]`;
-    if (inputs.length > 1) {
-      prepared.push(`${picture}${[...fitFilters(input, source), 'setsar=1'].join(',')}[v${i}]`);
+    let sound = `[${soundOf(input, i)}]`;
+    // Those couldn't be cut on opening.
+    const origin = originOf(input, start);
+    const cut = (prefix: string) =>
+      origin !== start
+        ? [`${prefix}trim=${number(start - origin)}:${number(end - origin)}`, `${prefix}setpts=PTS-${number(start - origin)}/TB`]
+        : [];
+    const filters = [...cut(''), ...(inputs.length > 1 ? [...fitFilters(input, source), 'setsar=1'] : [])];
+    if (filters.length) {
+      prepared.push(`${picture}${filters.join(',')}[v${i}]`);
       picture = `[v${i}]`;
     }
     if (!hasAudio) return picture;
-    if (input.hasAudio) return `${picture}[${soundOf(input, i)}]`;
+    if (input.hasAudio) {
+      const cuts = cut('a');
+      if (cuts.length) {
+        prepared.push(`${sound}${cuts.join(',')}[a${i}]`);
+        sound = `[a${i}]`;
+      }
+      return `${picture}${sound}`;
+    }
     prepared.push(`anullsrc=r=48000:cl=stereo,atrim=0:${number(end - start)}[a${i}]`);
     return `${picture}[a${i}]`;
   });
@@ -215,10 +236,64 @@ function inputsGraph(recipe: Job, parts: readonly Cut[]): string {
  */
 export const seekMode = ({ startTime = 0 }: RecipeInput) => (startTime > 0 ? ['-seek_timestamp', '1'] : []);
 
-const seek = (input: RecipeInput, start: number, end: number) => [
-  ...seekMode(input),
-  ...['-ss', number(start), '-t', number(end - start)],
+/**
+ * How long before the picture a part has to start, in seconds, for copying to keep its sound from there on. Frames are
+ * decoded a little before they're shown, and FFmpeg would drop the first ones if a cut came in between.
+ */
+const COPY_MARGIN = 0.2;
+
+/** Whether a part starts with only sound. FFmpeg would jump on to the first picture and lose that, so it mustn't seek there. */
+const startsBeforePicture = ({ pictureStart = 0 }: RecipeInput, start: number, margin = 0.0005) => start < pictureStart - margin;
+
+/** How much earlier to start reading files where FFmpeg can't find key frames, in seconds. They rarely lie further apart. */
+const RUN_UP = 10;
+
+/** When a file begins, as FFmpeg sees it. */
+const beginningOf = ({ startTime = 0 }: RecipeInput) => Math.max(0, startTime);
+
+/** Whether to read a file from its beginning to play it from `start`, without seeking. */
+const readsAll = (input: RecipeInput, start: number) =>
+  startsBeforePicture(input, start) || (!!input.lacksIndex && start - RUN_UP <= beginningOf(input));
+
+/** Where to open a file to play it from `start`. Whatever comes in between has to be cut off afterwards. */
+function originOf(input: RecipeInput, start: number): number {
+  if (readsAll(input, start)) return beginningOf(input);
+  return input.lacksIndex ? start - RUN_UP : start;
+}
+
+/** Goes to where a file is to be opened. */
+const seek = (input: RecipeInput, start: number) =>
+  readsAll(input, start) ? [] : [...seekMode(input), '-ss', number(originOf(input, start))];
+
+/** Opens a file up to `end`. */
+const open = (input: RecipeInput, name: string, { start, end }: Trim) => [
+  ...seek(input, start),
+  ...['-t', number(end - originOf(input, start)), '-i', name],
 ];
+
+/** Opens a file for a single part of it, or for all of it. */
+function openPart(input: RecipeInput, name: string, part: Trim | undefined): string[] {
+  if (!part) return ['-i', name];
+  const { start, end } = part;
+  if (!readsAll(input, start) && !input.lacksIndex) return open(input, name, part);
+  const skipped = number(start - originOf(input, start));
+  // After -i, FFmpeg drops what comes before.
+  return [...seek(input, start), '-i', name, ...(skipped === '0' ? [] : ['-ss', skipped]), '-t', number(end - start)];
+}
+
+/** The same for copying, where FFmpeg can only drop what comes before if that is all sound. */
+function openCopy(input: RecipeInput, name: string, part: Trim | undefined): string[] {
+  if (!part) return ['-i', name];
+  const { start, end } = part;
+  const { pictureStart = 0 } = input;
+  const beginning = beginningOf(input);
+  const atBeginning = startsBeforePicture(input, start) && start - beginning < 0.0005;
+  // Without an index, FFmpeg misses the very first key frame when it seeks there.
+  const atFirstPicture = input.lacksIndex && start < pictureStart + 0.002 && pictureStart - beginning < COPY_MARGIN;
+  if (atBeginning || atFirstPicture) return ['-i', name, '-t', number(end - beginning)];
+  if (startsBeforePicture(input, start, COPY_MARGIN)) return openPart(input, name, part);
+  return [...seekMode(input), '-ss', number(start), '-t', number(end - start), '-i', name];
+}
 
 /**
  * Whether every part opens its file separately. Splitting one input would hold everything that plays later in memory,
@@ -241,8 +316,7 @@ function inputArgs(recipe: Job, names: string[], effort: Effort): string[] {
     const file = cut?.file ?? 0;
     const filters = videoFilters(recipe);
     return [
-      ...(cut ? seek(inputs[file]!, cut.start, cut.end) : []),
-      ...['-i', names[file]!],
+      ...openPart(inputs[file]!, names[file]!, cut),
       ...mapTracks(recipe, inputs[file]!),
       ...(filters.length ? ['-vf', filters.join(',')] : []),
     ];
@@ -250,14 +324,13 @@ function inputArgs(recipe: Job, names: string[], effort: Effort): string[] {
   const joined = (graph: string, hasAudio: boolean) => ['-filter_complex', graph, '-map', '[v]', ...(hasAudio ? ['-map', '[a]'] : [])];
   const hasAudio = inputs.some((input) => input.hasAudio);
   if (!opensEachPart(recipe)) {
-    return [...seek(inputs[0]!, parts[0]!.start, parts.at(-1)!.end), '-i', names[0]!, ...joined(splitGraph(recipe, parts), hasAudio)];
+    return [...open(inputs[0]!, names[0]!, { start: parts[0]!.start, end: parts.at(-1)!.end }), ...joined(splitGraph(recipe, parts), hasAudio)];
   }
   // WebAssembly has a fixed number of threads, which decoders for every part would soon use up.
   const thrifty = effort === 'fast';
   const opened = parts.flatMap(({ file, start, end }) => [
     ...(thrifty ? ['-threads', '1'] : []),
-    ...seek(inputs[file]!, start, end),
-    ...['-i', names[file]!],
+    ...open(inputs[file]!, names[file]!, { start, end }),
   ]);
   return [...opened, ...(thrifty ? ['-filter_complex_threads', '1'] : []), ...joined(inputsGraph(recipe, parts), hasAudio)];
 }
@@ -279,10 +352,15 @@ function partList(parts: readonly Cut[], name: string): string {
 
 /** Why there is no command that makes this edit, or null when there is. */
 export function commandBlocker({ copy, inputs, parts }: Recipe): string | null {
+  if (!copy || !parts || parts.length === 1) return null;
+  const input = inputs[0]!;
+  const blocked = (reason: string) => `FFmpeg can’t join parts of this file without encoding, as ${reason}. Use Export, or choose another quality.`;
   // FFmpeg's lists don't cut such files where they're told to, so footage would play twice.
-  return copy && parts && parts.length > 1 && inputs[0]!.hidesStart
-    ? 'FFmpeg can’t join parts of this file without encoding, as it was trimmed that way before. Use Export, or choose another quality.'
-    : null;
+  if ((input.pictureStart ?? 0) < -0.0005) return blocked('it was trimmed that way before');
+  if (input.lacksIndex) return blocked('its format doesn’t say where the key frames are');
+  // Lists always seek, which loses that sound. A moment of it isn't worth going without a command.
+  if (parts.some(({ start }) => startsBeforePicture(input, start, COPY_MARGIN))) return blocked('its picture starts later than its sound');
+  return null;
 }
 
 /** Copies the compressed video as it is. Every part has to start at a key frame. */
@@ -293,7 +371,7 @@ function copyArgs(recipe: Recipe, name: string, output: string): string[] {
   const input =
     parts && parts.length > 1
       ? ['-f', 'concat', '-safe', '0', '-protocol_whitelist', 'file,data', '-i', partList(parts, name)]
-      : [...(first ? seek(source!, roundUp(first.start), first.end) : []), '-i', name];
+      : openCopy(source!, name, first && { ...first, start: roundUp(first.start) });
   return [
     ...input,
     ...mapTracks(recipe, source!),

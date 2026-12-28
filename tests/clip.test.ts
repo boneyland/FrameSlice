@@ -9,8 +9,12 @@ async function open(name: string) {
   return clip.info;
 }
 
+it('goes by the numbers in MPEG-TS files, where it may not know every track', async () => {
+  // Its first video track is MPEG-2, which Mediabunny leaves out. FFmpeg calls the others 0x101 and 0x102.
+  expect(await open('two-pictures.m2t')).toMatchObject({ width: 96, videoStream: 'i:257', audioStream: 'i:258', lacksIndex: true });
+});
 it('notes which tracks it uses, counted among those of their kind', async () => {
   // Of its two of each, the second ones are to be played.
-  expect(await open('two-tracks.mkv')).toMatchObject({ width: 96, videoTrack: 1, audioTrack: 1 });
-  expect(await open('bframes.mp4')).toMatchObject({ videoTrack: 0, audioTrack: 0 });
+  expect(await open('two-tracks.mkv')).toMatchObject({ width: 96, videoStream: 'V:1', audioStream: 'a:1' });
+  expect(await open('bframes.mp4')).toMatchObject({ videoStream: 'V:0', audioStream: 'a:0' });
 });

@@ -1,4 +1,4 @@
-import { ALL_FORMATS, BlobSource, Input, type InputVideoTrack } from 'mediabunny';
+import { ALL_FORMATS, BlobSource, Input, MPEG_TS, type InputFormat, type InputTrack, type InputVideoTrack } from 'mediabunny';
 import type { SourceInfo } from '../state/editor';
 import { copyFits } from './export/copy';
 
@@ -16,6 +16,18 @@ export type Clip = {
   dispose(): void;
 };
 
+/** What FFmpeg calls a track. */
+function streamOf(track: InputTrack, format: InputFormat): string {
+  if (format === MPEG_TS) {
+    // Mediabunny leaves out tracks it doesn't know there, so counting could go wrong. It keeps the number that the file
+    // itself has for a track, which FFmpeg goes by too, but only internally.
+    const pid = (track as unknown as { _backing?: { elementaryStream?: { pid?: unknown } } })._backing?.elementaryStream?.pid;
+    if (typeof pid === 'number') return `i:${pid}`;
+  }
+  // The capital leaves out cover pictures, which Mediabunny doesn't count either.
+  return `${track.type === 'video' ? 'V' : 'a'}:${track.number - 1}`;
+}
+
 export async function openClip(file: File): Promise<Clip> {
   const input = new Input({ source: new BlobSource(file), formats: ALL_FORMATS });
   try {
@@ -25,7 +37,7 @@ export async function openClip(file: File): Promise<Clip> {
     if (!track) throw new ClipError('This file has no video in it.');
     const decodable = typeof VideoDecoder !== 'undefined' && (await track.canDecode());
 
-    const [width, height, pixel, duration, stats, audio, hdr, copies, startTime, pictureStart, codec] = await Promise.all([
+    const [width, height, pixel, duration, stats, audio, hdr, copies, startTime, pictureStart, codec, format] = await Promise.all([
       track.getDisplayWidth(),
       track.getDisplayHeight(),
       track.getPixelAspectRatio(),
@@ -37,6 +49,7 @@ export async function openClip(file: File): Promise<Clip> {
       input.getFirstTimestamp(),
       track.getFirstTimestamp(),
       track.getCodec(),
+      input.getFormat(),
     ]);
     return {
       file,
@@ -47,14 +60,14 @@ export async function openClip(file: File): Promise<Clip> {
         height,
         squarePixels: pixel.num === pixel.den,
         hasAudio: audio !== null,
-        videoTrack: track.number - 1,
-        audioTrack: audio ? audio.number - 1 : 0,
+        videoStream: streamOf(track, format),
+        audioStream: audio ? streamOf(audio, format) : undefined,
         duration,
         frameRate: stats.averagePacketRate,
         copies,
         startTime,
-        // Less is a rounding error.
-        hidesStart: pictureStart < -0.0005,
+        pictureStart,
+        lacksIndex: format === MPEG_TS,
         codec,
       },
       decodable,
