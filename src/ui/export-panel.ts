@@ -1,11 +1,11 @@
 import { openInputs, type Container, type Recipe } from '../core/ffmpeg-command';
-import { resultSummary } from '../core/labels';
+import { formatBytes, resultSummary } from '../core/labels';
 import { totalLength } from '../core/parts';
 import { formatTime } from '../core/time';
 import type { Clip } from '../media/clip';
 import { chooseDestination, type Destination } from '../media/destination';
 import { canReadAll, chooseEngine, ExportError, runnerFor, type Engine } from '../media/export';
-import type { CopyPlan } from '../media/export/copy';
+import { copySize, type CopyPlan } from '../media/export/copy';
 import type { ExportRequest } from '../media/export/types';
 import { urgently } from '../media/priority';
 import { shownFrame } from '../media/shown-frame';
@@ -76,13 +76,35 @@ export function mountExport(
   setBusy(false);
   mountEngineNote(clips, editor, signal);
   let plan: CopyPlan | null = null;
+  /** About how large a copy will be. Encoded results can't be told beforehand. */
+  let bytes: number | null = null;
   const summarise = () => {
     const { copy, parts } = editor.state;
     // Only encoding rounds odd sizes.
-    summary.textContent = resultSummary(copy ? editor.source : editor.output, plan?.length ?? totalLength(parts));
+    summary.textContent = resultSummary(copy ? editor.source : editor.output, plan?.length ?? totalLength(parts), bytes);
   };
+  const measure = async ({ parts }: CopyPlan, signal: AbortSignal) => {
+    const { files, removeSound } = editor.state;
+    const { input, track } = clips.get(files[0]!)!;
+    try {
+      const sound = removeSound ? null : await input.getPrimaryAudioTrack();
+      const size = await copySize(track, sound, parts, signal);
+      signal.throwIfAborted();
+      bytes = size;
+      summarise();
+    } catch (error) {
+      // It's only an extra, so it's left out.
+      if (!signal.aborted) console.error(error);
+    }
+  };
+  let measuring = new AbortController();
+  signal.addEventListener('abort', () => measuring.abort());
   onCopyPlan((next) => {
     plan = next;
+    bytes = null;
+    measuring.abort();
+    measuring = new AbortController();
+    if (plan) void measure(plan, measuring.signal);
     summarise();
   });
   editor.subscribe(({ container }) => {
@@ -231,10 +253,4 @@ function describe(engine: Engine, { container }: Recipe, long: boolean): string 
   }
   if (container === 'webm' && engine.codec === 'av1') return 'The WebM will use AV1. Some older players won’t open it.';
   return '';
-}
-
-function formatBytes(bytes: number): string {
-  if (bytes < 1e6) return `${Math.max(1, Math.round(bytes / 1e3))} kB`;
-  if (bytes < 1e9) return `${(bytes / 1e6).toFixed(1)} MB`;
-  return `${(bytes / 1e9).toFixed(2)} GB`;
 }
