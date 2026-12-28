@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { cropTag, loadingLabel, resultSummary } from '../src/core/labels';
+import { cropTag, earlyLabel, loadingLabel, resultSummary } from '../src/core/labels';
 
 it('sums up the result', () => {
   expect(resultSummary({ width: 720, height: 720 }, 24)).toBe('720 × 720, 0:24.00');
@@ -14,4 +14,10 @@ it('describes the crop while it changes', () => {
 
 it('says how much of FFmpeg has loaded', () => {
   expect(loadingLabel(13_500_000, 33_000_000)).toBe('Loading FFmpeg… 40%');
+});
+
+it('says how much a copy adds by starting at key frames', () => {
+  expect(earlyLabel(1.8, 1)).toBe('Starts 1.8 s early, at the nearest key frame.');
+  expect(earlyLabel(3.2, 2)).toBe('Parts start at the nearest key frames, which adds 3.2 s.');
+  expect(earlyLabel(0.04, 1)).toBe('');
 });

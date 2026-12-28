@@ -1,4 +1,4 @@
-import { ALL_FORMATS, BufferSource, BufferTarget, EncodedPacketSink, Input, type EncodedPacket, type InputTrack } from 'mediabunny';
+import { ALL_FORMATS, BufferSource, BufferTarget, EncodedPacketSink, Input, type EncodedPacket, type InputTrack, type InputVideoTrack } from 'mediabunny';
 import { describe, expect, it } from 'vitest';
 import type { Container, Recipe } from '../src/core/ffmpeg-command';
 import type { Cut } from '../src/core/parts';
@@ -121,6 +121,13 @@ describe('what fits', () => {
   ])('%s', async (name, mp4, webm) => {
     const { input, track } = await clip(name);
     expect(await copyFits(input, track)).toEqual({ mp4, webm });
+  });
+  it('keeps VP8 and Vorbis out of MP4, where hardly anything plays them', async () => {
+    const input = { getPrimaryAudioTrack: async () => ({ getCodec: async () => 'vorbis' }) } as unknown as Input;
+    const track = (codec: string) =>
+      ({ getCodec: async () => codec, canBeTransparent: async () => false, getRotation: async () => 0, getFlip: async () => false }) as unknown as InputVideoTrack;
+    expect(await copyFits(input, track('vp8'))).toEqual({ mp4: 'picture', webm: 'yes' });
+    expect(await copyFits(input, track('vp9'))).toEqual({ mp4: 'sound', webm: 'yes' });
   });
   it('takes VP9 as WebM', async () => {
     const { input, track } = await clip('vp9.webm');

@@ -1,8 +1,11 @@
+import { copyBlocker } from '../core/copy';
 import type { Container, Quality } from '../core/ffmpeg-command';
 import { holdsRatio, ratioSize, type OrientationChange, type Rect } from '../core/geometry';
+import { earlyLabel } from '../core/labels';
 import { isCustomRatio, MAX_RATIO, parseRatio, ratioShape, ratioValue, RATIOS, type RatioKey } from '../core/ratios';
 import { toEven, type Resize } from '../core/resize';
 import { MAX_FRAME_RATE, type Editor } from '../state/editor';
+import type { OnCopyPlan } from './copy-plan';
 import { byId, onNumber, showValue } from './dom';
 
 const FRAME_RATES = [60, 50, 30, 25, 24, 15, 12];
@@ -12,7 +15,7 @@ const OUTLINE = 13;
 
 const ratioLabels: Partial<Record<RatioKey, string>> = { free: 'Free', original: 'Original' };
 
-export function mountInspector(editor: Editor, signal: AbortSignal) {
+export function mountInspector(editor: Editor, onCopyPlan: OnCopyPlan, signal: AbortSignal) {
   mountCropFields(editor, signal);
   for (const button of document.querySelectorAll<HTMLButtonElement>('[data-orient]')) {
     button.addEventListener('click', () => editor.reorient(button.dataset.orient as OrientationChange), { signal });
@@ -20,6 +23,7 @@ export function mountInspector(editor: Editor, signal: AbortSignal) {
   mountSize(editor, signal);
   mountFrameRate(editor, signal);
   mountFormat(editor, signal);
+  mountQuality(editor, onCopyPlan, signal);
   mountSound(editor, signal);
   byId('reset').addEventListener('click', () => editor.reset(), { signal });
 }
@@ -190,15 +194,55 @@ function mountFrameRate(editor: Editor, signal: AbortSignal) {
 function mountFormat(editor: Editor, signal: AbortSignal) {
   const select = byId<HTMLSelectElement>('container');
   select.addEventListener('change', () => editor.setContainer(select.value as Container), { signal });
-  const qualitySelect = byId<HTMLSelectElement>('quality');
-  qualitySelect.addEventListener('change', () => editor.update({ quality: qualitySelect.value as Quality }), { signal });
   const reduceNoise = byId<HTMLInputElement>('reduce-noise');
   reduceNoise.addEventListener('change', () => editor.update({ reduceNoise: reduceNoise.checked }), { signal });
-  editor.subscribe(({ container, quality, reduceNoise: reduced }) => {
+  editor.subscribe(({ container, reduceNoise: reduced }) => {
     byId('webp-options').hidden = container !== 'webp';
     reduceNoise.checked = reduced;
     select.value = container;
-    qualitySelect.value = quality;
+  });
+}
+
+/** What copying the video is called in the menu, where it's one more quality. */
+const ORIGINAL = 'original';
+
+function mountQuality(editor: Editor, onCopyPlan: OnCopyPlan, signal: AbortSignal) {
+  const select = byId<HTMLSelectElement>('quality');
+  const original = select.querySelector<HTMLOptionElement>(`[value=${ORIGINAL}]`)!;
+  const note = byId('quality-note');
+  /** Whether an edit has just ended copying, as opposed to the user. */
+  let ended = false;
+  let early = '';
+
+  const show = () => {
+    const { copy, quality } = editor.state;
+    const reason = copyBlocker(editor.recipe);
+    original.disabled = reason !== null;
+    select.value = copy ? ORIGINAL : quality;
+    if (!reason) ended = false;
+    // Without what's in brackets.
+    const name = select.selectedOptions[0]!.text.replace(/ \(.*/, '');
+    const text = reason ? `${reason}${ended ? ` Quality is back to ${name}.` : ''}` : early;
+    // Setting it again could have it read out again.
+    if (note.textContent !== text) note.textContent = text;
+    note.hidden = !text;
+  };
+
+  select.addEventListener(
+    'change',
+    () => {
+      ended = false;
+      editor.update(select.value === ORIGINAL ? { copy: true } : { copy: false, quality: select.value as Quality });
+    },
+    { signal },
+  );
+  editor.subscribe(({ copy }, previous) => {
+    if (previous.copy && !copy) ended = true;
+    show();
+  });
+  onCopyPlan((plan) => {
+    early = plan ? earlyLabel(plan.early, plan.parts.length) : '';
+    show();
   });
 }
 

@@ -70,6 +70,8 @@ With a connection, the page itself always comes from the host, so a new version 
 
 ## How exporting works
 
+With **Original** as the quality, the compressed video is copied as it is, which is fast and loses nothing. See [Original quality](#original-quality). Otherwise, the video is encoded again with the first of these that works:
+
 1. **WebCodecs**, the browser's own codecs, whenever they can do the job. Fast, and often uses dedicated hardware.
 2. **FFmpeg with threads**, on the CPU through WebAssembly, up to 8 threads.
 3. **FFmpeg with one thread**, where threads aren't available.
@@ -79,6 +81,15 @@ The choice is made for each export, so a browser that gains WebCodecs starts usi
 Animated WebP always uses FFmpeg, because browsers have no encoder for it.
 
 The FFmpeg command shown in the app, folded away at the end of the settings, comes from the same code as the fallback (`src/core/ffmpeg-command.ts`), but with slower, higher-quality settings. It makes the same edits as an export, but not the same file: size and quality differ, and so can the codec. For WebM it always uses VP9.
+
+## Original quality
+
+**Original (no quality loss)**, in the quality menu, copies the video instead of compressing it again. It works in every browser that can open the file, without FFmpeg.
+
+- It's for trimming, cutting out and reordering parts of a single file. Crops, turns, flips, a new size or frame rate, and joining files all need encoding. The file format also has to hold the codecs in the file: H.264 fits in MP4, but not in WebM. A note below the menu says what rules it out.
+- Copied video can only start at a key frame, a picture stored whole, which most videos have every few seconds. So parts can start early, and the note says by how much. Ends can be a few frames late.
+- Sound can only be cut about every 20 ms, so joins can click faintly.
+- The FFmpeg command copies too. For several parts, the list of them is encoded inside the command, so its times can't be edited by hand, and joins may stutter for a frame.
 
 ## Animated WebP
 
@@ -187,7 +198,7 @@ These are by design or can't be helped. Known bugs are in the [backlog](docs/bac
 - When files have different frame rates and none is chosen, the FFmpeg versions use the highest, while WebCodecs keeps each file's own.
 - The FFmpeg fallback uses one thread when it has to open more than 12 parts separately, as it does for several files or a changed order.
 - The FFmpeg fallback holds the finished file in memory, and is best for short clips, above all on phones.
-- Every export re-encodes the video, so trims are exact but there is a small quality loss.
+- Every quality but **Original** encodes the video again, so trims are exact but there is a small quality loss.
 - Output dimensions are rounded to even numbers, which video codecs require.
 - Where the browser has no "save as" file picker, the export is held in memory until it finishes, so very long videos may fail.
 

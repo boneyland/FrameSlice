@@ -77,6 +77,9 @@ async function endOfCopy(sink: EncodedPacketSink, first: EncodedPacket, end: num
   return kept.timestamp + (kept.duration || SOME_FRAME);
 }
 
+/** What Mediabunny can put in an MP4, but hardly any player expects there. */
+const UNUSUAL_IN_MP4 = ['vp8', 'vorbis'];
+
 /** Which formats can hold a file's picture and sound as they are. */
 export async function copyFits(input: Input, track: InputVideoTrack): Promise<Partial<Record<Container, CopyFit>>> {
   const sound = await input.getPrimaryAudioTrack();
@@ -89,11 +92,13 @@ export async function copyFits(input: Input, track: InputVideoTrack): Promise<Pa
   ]);
   const fit = (container: Container): CopyFit => {
     const format = outputFormat(container, false);
-    if (!codec || !format.getSupportedVideoCodecs().includes(codec)) return 'picture';
+    const holds = (supported: readonly string[], codec: string | null | undefined) =>
+      codec != null && supported.includes(codec) && !(container === 'mp4' && UNUSUAL_IN_MP4.includes(codec));
+    if (!holds(format.getSupportedVideoCodecs(), codec)) return 'picture';
     // MP4 has no place for transparency.
     if (transparent && container === 'mp4') return 'picture';
     if ((rotation || flip) && !format.supportsVideoTransformationMetadata) return 'rotation';
-    if (sound && (!soundCodec || !format.getSupportedAudioCodecs().includes(soundCodec))) return 'sound';
+    if (sound && !holds(format.getSupportedAudioCodecs(), soundCodec)) return 'sound';
     return 'yes';
   };
   return { mp4: fit('mp4'), webm: fit('webm') };
