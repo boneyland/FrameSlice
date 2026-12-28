@@ -40,12 +40,15 @@ async function copy(name: string, parts: Cut[] | null, options: { container?: Co
 }
 
 const part = (start: number, end: number): Cut => ({ file: 0, start, end });
+const planFor = async (name: string, parts: Cut[] | null) => {
+  const { input, track } = await clip(name);
+  return planCopy(track, await input.getPrimaryAudioTrack(), parts);
+};
 const last = <T>(list: T[]) => list.at(-1)!;
 
 describe('planning a copy', () => {
   it('starts at the key frame before, and says how early that is', async () => {
-    const { track } = await clip('bframes.mp4');
-    const plan = await planCopy(track, [part(3.5, 5)]);
+    const plan = await planFor('bframes.mp4', [part(3.5, 5)]);
     expect(plan.parts[0]!.start).toBeCloseTo(2, 5);
     expect(plan.parts[0]!.end).toBeGreaterThanOrEqual(5 - 1e-6);
     expect(plan.parts[0]!.end).toBeLessThan(5 + 4 * FRAME);
@@ -53,24 +56,35 @@ describe('planning a copy', () => {
     expect(plan.length).toBeCloseTo(plan.parts[0]!.end - 2, 5);
   });
   it('starts on time at a key frame', async () => {
-    const { track } = await clip('bframes.mp4');
-    const plan = await planCopy(track, [part(2, 5)]);
+    const plan = await planFor('bframes.mp4', [part(2, 5)]);
     expect(plan.parts[0]!.start).toBeCloseTo(2, 5);
     expect(plan.early).toBeCloseTo(0, 5);
   });
   it.each(['bframes.mp4', 'bframes.mkv'])('keeps all of %s', async (name) => {
-    const plan = await planCopy((await clip(name)).track, null);
+    const plan = await planFor(name, null);
     expect(plan.early).toBe(0);
     expect(plan.length).toBeCloseTo(6, 1);
   });
   it('plays on rather than repeat footage, where a part would start before the end of the last', async () => {
-    const plan = await planCopy((await clip('bframes.mp4')).track, [part(0, 3), part(3.5, 5)]);
+    const plan = await planFor('bframes.mp4', [part(0, 3), part(3.5, 5)]);
     expect(plan.parts).toHaveLength(1);
     expect(plan.parts[0]!.start).toBeCloseTo(0, 5);
-    expect(plan.early).toBeCloseTo(0.5, 5);
+    expect(plan).toMatchObject({ early: 0, kept: expect.closeTo(0.5, 5) });
+  });
+  it('keeps the order of parts that share a key frame', async () => {
+    const plan = await planFor('bframes.mp4', [part(3, 4), part(2.2, 2.8)]);
+    expect(plan.parts).toHaveLength(2);
+    expect(plan.parts[1]!.start).toBeCloseTo(2, 5);
+    expect(plan.parts[1]!.end).toBeLessThan(3);
+    expect(plan).toMatchObject({ early: expect.closeTo(1.2, 5), kept: 0 });
+  });
+  it('leaves out a key frame right at the end', async () => {
+    const plan = await planFor('still.mp4', [part(0, 2)]);
+    expect(plan.length).toBeCloseTo(2, 3);
+    expect((await planFor('bframes.mp4', [part(0, 2)])).length).toBeCloseTo(2, 3);
   });
   it('adds up several parts', async () => {
-    const plan = await planCopy((await clip('bframes.mp4')).track, [part(4.5, 5), part(0.3, 1)]);
+    const plan = await planFor('bframes.mp4', [part(4.5, 5), part(0.3, 1)]);
     expect(plan.early).toBeCloseTo(0.8, 5);
   });
 });
@@ -88,6 +102,22 @@ describe('copying', () => {
     heard.slice(1).forEach(({ timestamp }, i) => expect(timestamp - heard[i]!.timestamp).toBeLessThan(0.04));
     expect(last(progress)).toBeGreaterThan(0.9);
     expect(Math.max(...progress)).toBeLessThanOrEqual(1);
+  });
+  it.each<[string, Cut[] | null, number]>([
+    ['long-sound.mp4', null, 4],
+    ['long-sound.mp4', [part(0, 3)], 3],
+    ['late-picture.mkv', null, 4],
+    ['late-picture.mkv', [part(0.5, 3)], 2.5],
+    // The picture stands still from 2 to 6 seconds, which one says is a long frame, and the other a gap.
+    ['still.mp4', [part(0, 3)], 3],
+    ['still.mkv', [part(0, 3)], 3],
+  ])('keeps the sound of %s where there is no new picture, for parts %j', async (name, parts, length) => {
+    const { sound, result, video } = await copy(name, parts);
+    const heard = await packetsOf(sound!);
+    expect(heard[0]!.timestamp).toBeLessThan(0.03);
+    expect(Math.abs(last(heard).timestamp + last(heard).duration - length)).toBeLessThan(0.05);
+    expect(await result.input.computeDuration()).toBeLessThan(length + 0.05);
+    if (name === 'late-picture.mkv') expect(video[0]!.timestamp).toBeCloseTo(parts ? 1 : 1.5, 1);
   });
   it('leaves the compressed video as it is', async () => {
     const { source, video } = await copy('bframes.mp4', null);

@@ -1,7 +1,7 @@
 import { copyBlocker } from '../core/copy';
 import type { Container, Quality } from '../core/ffmpeg-command';
 import { holdsRatio, ratioSize, type OrientationChange, type Rect } from '../core/geometry';
-import { earlyLabel } from '../core/labels';
+import { copyLabel } from '../core/labels';
 import { isCustomRatio, MAX_RATIO, parseRatio, ratioShape, ratioValue, RATIOS, type RatioKey } from '../core/ratios';
 import { toEven, type Resize } from '../core/resize';
 import { MAX_FRAME_RATE, type Editor } from '../state/editor';
@@ -212,7 +212,7 @@ function mountQuality(editor: Editor, onCopyPlan: OnCopyPlan, signal: AbortSigna
   const note = byId('quality-note');
   /** Whether an edit has just ended copying, as opposed to the user. */
   let ended = false;
-  let early = '';
+  let added = '';
 
   const show = () => {
     const { copy, quality } = editor.state;
@@ -222,7 +222,7 @@ function mountQuality(editor: Editor, onCopyPlan: OnCopyPlan, signal: AbortSigna
     if (!reason) ended = false;
     // Without what's in brackets.
     const name = select.selectedOptions[0]!.text.replace(/ \(.*/, '');
-    const text = reason ? `${reason}${ended ? ` Quality is back to ${name}.` : ''}` : early;
+    const text = reason ? `${reason}${ended ? ` Quality is back to ${name}.` : ''}` : added;
     // Setting it again could have it read out again.
     if (note.textContent !== text) note.textContent = text;
     note.hidden = !text;
@@ -241,7 +241,7 @@ function mountQuality(editor: Editor, onCopyPlan: OnCopyPlan, signal: AbortSigna
     show();
   });
   onCopyPlan((plan) => {
-    early = plan ? earlyLabel(plan.early, plan.parts.length) : '';
+    added = plan ? copyLabel(plan, plan.parts.length) : '';
     show();
   });
 }

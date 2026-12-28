@@ -19,6 +19,8 @@ export type CopyPlan = {
   parts: Cut[];
   /** How much footage is added in all by starting at key frames, in seconds. */
   early: number;
+  /** How much that was cut out between two parts stays in, as there is no key frame to go on from, in seconds. */
+  kept: number;
   length: number;
 };
 
@@ -29,40 +31,53 @@ export type CopyPlan = {
 const LOOKAHEAD = 32;
 /** Less than this into a frame is a rounding error. */
 const SLIVER = 0.0005;
+/** Ends aren't put off for frames that last this long, in seconds. */
+const LONG_FRAME = 0.1;
 /** For the last frame of a file that doesn't say how long that is. */
 const SOME_FRAME = 1 / 30;
 
-/** Copied video can only start at a key frame, so this moves each part's start back to one. null is for the whole file. */
-export async function planCopy(track: InputVideoTrack, cuts: readonly Cut[] | null): Promise<CopyPlan> {
+/**
+ * Copied video can only start at a key frame, so this moves each part's start back to one. null is for the whole file.
+ * `sound` is the sound to copy with it, which can go on where there is no picture.
+ */
+export async function planCopy(track: InputVideoTrack, sound: InputAudioTrack | null, cuts: readonly Cut[] | null): Promise<CopyPlan> {
   const sink = new EncodedPacketSink(track);
+  const tracks = [track, ...(sound ? [sound] : [])];
+  const from = Math.min(...(await Promise.all(tracks.map((each) => each.getFirstTimestamp()))));
+  const to = Math.max(...(await Promise.all(tracks.map((each) => each.computeDuration()))));
   // Whatever comes before zero isn't meant to be shown.
-  const wanted = cuts ?? [{ file: 0, start: Math.max(0, await track.getFirstTimestamp()), end: Infinity }];
+  const wanted = cuts ?? [{ file: 0, start: Math.max(0, from), end: Infinity }];
   const parts: Cut[] = [];
   let early = 0;
+  let kept = 0;
   /** Where the part before was to end. */
-  let wantedEnd = -Infinity;
+  let wantedEnd = Infinity;
   for (const { file, start, end } of wanted) {
-    const key = (await sink.getKeyPacket(start + SLIVER, { verifyKeyPackets: true })) ?? (await sink.getFirstKeyPacket({ verifyKeyPackets: true }));
+    const before = await sink.getKeyPacket(start + SLIVER, { verifyKeyPackets: true });
+    const key = before ?? (await sink.getFirstKeyPacket({ verifyKeyPackets: true }));
     if (!key) throw new ExportError('This video can’t be copied as it is. Choose another quality.');
+    // Until the picture begins, there can only be sound.
+    const begin = before ? key.timestamp : Math.min(key.timestamp, Math.max(start, from));
+    const until = await endOfCopy(sink, key, Math.min(end, to));
     const last = parts.at(-1);
-    const until = await endOfCopy(sink, key, end);
-    if (last && key.timestamp >= last.start && key.timestamp <= last.end) {
-      // Starting over at the key frame would show some footage twice, so what lies between the two stays in instead.
-      early += Math.max(0, start - wantedEnd);
+    if (last && start >= wantedEnd - SLIVER && begin <= last.end + SLIVER) {
+      // Starting over at the key frame would show some footage twice, so what was cut out between the two stays in instead.
+      kept += Math.max(0, start - wantedEnd);
       last.end = Math.max(last.end, until);
     } else {
-      early += Math.max(0, start - key.timestamp);
-      parts.push({ file, start: key.timestamp, end: until });
+      early += Math.max(0, start - begin);
+      parts.push({ file, start: begin, end: until });
     }
     wantedEnd = end;
   }
-  return { parts, early, length: totalLength(parts) };
+  return { parts, early, kept, length: totalLength(parts) };
 }
 
 /** Where a copy from a key frame up to `end` really ends, once every frame that others need is in it. */
 async function endOfCopy(sink: EncodedPacketSink, first: EncodedPacket, end: number): Promise<number> {
   const options = { metadataOnly: true };
-  const nearest = await sink.getKeyPacket(end, options);
+  // Not a key frame right at the end, as that one isn't wanted.
+  const nearest = await sink.getKeyPacket(end - 2 * SLIVER, options);
   let packet: EncodedPacket | null = nearest && nearest.timestamp > first.timestamp ? nearest : first;
   /** The latest frame seen so far, and the latest one that is to be kept. */
   let seen = packet;
@@ -74,7 +89,11 @@ async function endOfCopy(sink: EncodedPacketSink, first: EncodedPacket, end: num
       late = 0;
     } else late++;
   }
-  return kept.timestamp + (kept.duration || SOME_FRAME);
+  const finish = kept.timestamp + (kept.duration || SOME_FRAME);
+  if (kept.timestamp >= end - SLIVER) return finish;
+  // Whole frames keep the picture smooth where parts meet. But in recordings of a screen that stands still, a frame can
+  // last for minutes, or end long before the next one.
+  return finish > end && finish - end < LONG_FRAME ? finish : end;
 }
 
 /** What Mediabunny can put in an MP4, but hardly any player expects there. */
@@ -111,8 +130,8 @@ type Lane = { packets: AsyncGenerator<EncodedPacket, void>; add(packet: EncodedP
 export const exportCopy: RunExport = async ({ clips, recipe, destination, signal, onProgress }) => {
   const { container, removeSound } = recipe;
   const { input, track } = clips[0]!;
-  const { parts, length } = await planCopy(track, recipe.parts);
   const sound = removeSound ? null : await input.getPrimaryAudioTrack();
+  const { parts, length } = await planCopy(track, sound, recipe.parts);
 
   const format = outputFormat(container, destination.streaming);
   const output = new Output({ format, target: destination.target });
@@ -190,9 +209,10 @@ async function audioLane(output: Output, track: InputAudioTrack, parts: readonly
 async function* videoPackets(sink: EncodedPacketSink, parts: readonly Cut[]): AsyncGenerator<EncodedPacket, void> {
   let offset = 0;
   for (const { start, end } of parts) {
-    const key = (await sink.getKeyPacket(start + SLIVER, { verifyKeyPackets: true }))!;
+    const options = { verifyKeyPackets: true };
+    const key = (await sink.getKeyPacket(start + SLIVER, options)) ?? (await sink.getFirstKeyPacket(options))!;
     let late = 0;
-    for await (const packet of sink.packets(key, undefined, { verifyKeyPackets: true })) {
+    for await (const packet of sink.packets(key, undefined, options)) {
       if (packet.timestamp >= end - SLIVER) {
         if (++late >= LOOKAHEAD) break;
         continue;
@@ -200,7 +220,8 @@ async function* videoPackets(sink: EncodedPacketSink, parts: readonly Cut[]): As
       late = 0;
       // Frames shown before the key frame need ones that aren't in the result.
       if (packet.timestamp < key.timestamp) continue;
-      yield packet.clone({ timestamp: packet.timestamp - start + offset });
+      const duration = Math.min(packet.duration, end - packet.timestamp);
+      yield packet.clone({ timestamp: packet.timestamp - start + offset, duration });
     }
     offset += end - start;
   }

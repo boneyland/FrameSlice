@@ -26,12 +26,13 @@ describe('copying', () => {
   });
   it('is possible for odd sizes, though exports round them', () => {
     const source = { width: 853, height: 481 };
-    const recipe = { ...plain, source, crop: { x: 0, y: 0, ...source }, output: { width: 854, height: 482 } };
+    const recipe = { ...plain, source, inputs: [{ ...fits('yes')[0]!, ...source }], crop: { x: 0, y: 0, ...source }, output: { width: 854, height: 482 } };
     expect(copyBlocker(recipe)).toBeNull();
   });
   it.each<[Partial<Recipe>, string]>([
     [{ container: 'webp' }, 'Not available for WebP animations.'],
     [{ inputs: [...fits('yes'), ...fits('yes')] }, 'Not available when joining files.'],
+    [{ inputs: [{ ...fits('yes')[0]!, width: 720, height: 1280 }] }, 'Not available when the frame size comes from another video.'],
     [{ orientation: { rotation: 180, mirrored: false } }, 'Not available with a turn or flip.'],
     [{ orientation: { rotation: 0, mirrored: true } }, 'Not available with a turn or flip.'],
     [{ crop: { x: 0, y: 0, width: 720, height: 720 }, output: { width: 720, height: 720 } }, 'Not available with a crop.'],

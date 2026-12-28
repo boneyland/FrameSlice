@@ -87,9 +87,9 @@ The FFmpeg command shown in the app, folded away at the end of the settings, com
 **Original (no quality loss)**, in the quality menu, copies the video instead of compressing it again. It works in every browser that can open the file, without FFmpeg.
 
 - It's for trimming, cutting out and reordering parts of a single file. Crops, turns, flips, a new size or frame rate, and joining files all need encoding. The file format also has to hold the codecs in the file: H.264 fits in MP4, but not in WebM. A note below the menu says what rules it out.
-- Copied video can only start at a key frame, a picture stored whole, which most videos have every few seconds. So parts can start early, and the note says by how much. Ends can be a few frames late.
+- Copied video can only start at a key frame, a picture stored whole, which most videos have every few seconds. So parts can start early, and the note says by how much. Where no key frame follows a cut-out section in time, that section stays in, and the note says so. Ends can be a few frames late.
 - Sound can only be cut about every 20 ms, so joins can click faintly.
-- The FFmpeg command copies too. For several parts, the list of them is encoded inside the command, so its times can't be edited by hand, and joins may stutter for a frame.
+- The FFmpeg command copies too. For several parts, the list of them is encoded inside the command, so its times can't be edited by hand, and joins may stutter for a frame. For MKV files with B-frames, FFmpeg also stores some footage from before the start, marked not to be shown. A few players show it anyway.
 
 ## Animated WebP
 

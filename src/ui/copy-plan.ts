@@ -21,19 +21,20 @@ export function mountCopyPlan(clips: ReadonlyMap<SourceInfo, Clip>, editor: Edit
     for (const listener of listeners) listener(plan);
   };
 
-  editor.subscribe(({ copy, files }) => {
+  editor.subscribe(({ copy, files, removeSound }) => {
     const { parts } = editor.recipe;
     // Copying only works with a single file, which stays the same as long as it's chosen.
-    const key = copy ? JSON.stringify(parts) : '';
+    const key = copy ? JSON.stringify([parts, removeSound]) : '';
     if (key === wanted) return;
     wanted = key;
     clearTimeout(timer);
     show(null);
     if (!copy) return;
-    const { track } = clips.get(files[0]!)!;
+    const { input, track } = clips.get(files[0]!)!;
     timer = setTimeout(async () => {
       try {
-        const made = await planCopy(track, parts);
+        const sound = removeSound ? null : await input.getPrimaryAudioTrack();
+        const made = await planCopy(track, sound, parts);
         if (key === wanted && !signal.aborted) show(made);
       } catch (error) {
         // Exporting runs into the same problem, and says so.

@@ -4,11 +4,19 @@ import { formatTime } from './time';
 /** What the export will be, such as "720 × 720, 0:24.00". */
 export const resultSummary = ({ width, height }: Size, length: number): string => `${width} × ${height}, ${formatTime(length)}`;
 
-/** Says how much a copy adds by starting at key frames, in seconds. Empty when that's next to nothing. */
-export function earlyLabel(early: number, parts: number): string {
-  if (early < 0.05) return '';
-  const seconds = `${early.toFixed(1)} s`;
-  return parts > 1 ? `Parts start at the nearest key frames, which adds ${seconds}.` : `Starts ${seconds} early, at the nearest key frame.`;
+/** Says what a copy adds to what was asked for, in seconds, as it can only start at key frames. Leaves out next to nothing. */
+export function copyLabel({ early, kept }: { early: number; kept: number }, parts: number): string {
+  const seconds = (length: number) => `${length.toFixed(1)} s`;
+  const notes: string[] = [];
+  if (early >= 0.05) {
+    notes.push(
+      parts > 1
+        ? `Parts start at the nearest key frames, which adds ${seconds(early)}.`
+        : `Starts ${seconds(early)} early, at the nearest key frame.`,
+    );
+  }
+  if (kept >= 0.05) notes.push(`${seconds(kept)} of removed footage stays in, as a cut can only end at a key frame.`);
+  return notes.join(' ');
 }
 
 /** How much of FFmpeg has loaded, in bytes. */

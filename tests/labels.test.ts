@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { cropTag, earlyLabel, loadingLabel, resultSummary } from '../src/core/labels';
+import { cropTag, copyLabel, loadingLabel, resultSummary } from '../src/core/labels';
 
 it('sums up the result', () => {
   expect(resultSummary({ width: 720, height: 720 }, 24)).toBe('720 × 720, 0:24.00');
@@ -17,7 +17,11 @@ it('says how much of FFmpeg has loaded', () => {
 });
 
 it('says how much a copy adds by starting at key frames', () => {
-  expect(earlyLabel(1.8, 1)).toBe('Starts 1.8 s early, at the nearest key frame.');
-  expect(earlyLabel(3.2, 2)).toBe('Parts start at the nearest key frames, which adds 3.2 s.');
-  expect(earlyLabel(0.04, 1)).toBe('');
+  expect(copyLabel({ early: 1.8, kept: 0 }, 1)).toBe('Starts 1.8 s early, at the nearest key frame.');
+  expect(copyLabel({ early: 3.2, kept: 0 }, 2)).toBe('Parts start at the nearest key frames, which adds 3.2 s.');
+  expect(copyLabel({ early: 0.04, kept: 0.04 }, 1)).toBe('');
+  expect(copyLabel({ early: 0, kept: 0.6 }, 1)).toBe('0.6 s of removed footage stays in, as a cut can only end at a key frame.');
+  expect(copyLabel({ early: 1.8, kept: 0.6 }, 1)).toBe(
+    'Starts 1.8 s early, at the nearest key frame. 0.6 s of removed footage stays in, as a cut can only end at a key frame.',
+  );
 });

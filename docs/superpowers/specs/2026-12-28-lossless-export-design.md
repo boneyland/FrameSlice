@@ -12,11 +12,12 @@ Every export re-encodes, which costs time and a little quality. For a plain trim
 - When it can't be used it is greyed out, with the reason below the menu, such as "Not available with a crop".
 - When an edit rules it out while it's chosen, the previous quality comes back, and the note says so. Undoing the edit doesn't choose it again.
 - A copy has to start on a key frame, so parts can start early. A note says so before exporting: "Starts 1.8 s early, at the nearest key frame", or the total added for several parts. The length beside the Export button counts it too.
+- Where no key frame follows a cut-out section in time, that section stays in rather than playing part of the footage twice, and the note says how much. (Added after the review.)
 - The FFmpeg command copies too, starting at the same key frames. Its note then says that it copies.
 
 ## When it's possible
 
-- One file. Trims, cut-out sections and reordered parts are fine. Several files re-encode.
+- One file, of the size the frame was set by. Trims, cut-out sections and reordered parts are fine. Several files re-encode.
 - No crop, turn, flip, resize or chosen frame rate, and not as a WebP animation.
 - The format takes the file's video codec and, unless **Remove sound** is on, its sound codec.
 - If the file carries rotation metadata, the format has to be able to store it.
@@ -35,7 +36,7 @@ For the copying: Mediabunny's packet sinks and sources, rather than its `Convers
 
 - Ends can be a few frames late, as frames are stored out of order and the last one needs those around it.
 - Sound is cut between its own packets, about 20 ms each, so joins can click faintly.
-- For several parts, the command passes FFmpeg its list of parts inside the command, base64-encoded, so its times can't be read or edited by hand. Videos with B-frames can show a frame or so with the wrong timing at joins. Tried with FFmpeg 8.1: one part comes out clean. The app's own export has neither problem.
+- For several parts, the command passes FFmpeg its list of parts inside the command, base64-encoded, so its times can't be read or edited by hand. Videos with B-frames can show a frame or so with the wrong timing at joins. Tried with FFmpeg 8.1: one part comes out clean. For MKV files with B-frames, FFmpeg also stores some footage from before the start, which it marks not to be shown. The app's own export has none of these problems.
 
 ## Not included
 
