@@ -3,6 +3,9 @@ name: CI
 on:
   push:
     branches: [main]
+    # Nothing here goes into the site or the tests. A push that also changes any other file still runs.
+    paths-ignore: ['**.md', 'docs/**', 'LICENSE', '.claude/**']
+  # No paths-ignore here: `check` is a required check, and a pull request whose workflow is skipped would wait for it forever.
   pull_request:
 
 permissions:
