@@ -139,3 +139,40 @@ describe('command', () => {
     expect(ffmpegCommand(plain, ['-clip.mp4'], 'a:b.mp4', 'posix')).toMatch(/-i \.\/-clip\.mp4 .* \.\/a:b\.mp4$/);
   });
 });
+
+describe('copying', () => {
+  const copied: Recipe = { ...plain, copy: true };
+  const command = (recipe: Recipe, name = 'a.mp4') => ffmpegCommand(recipe, [name], 'b.mp4', 'posix');
+  it('leaves everything as it is', () => {
+    expect(command(copied)).toBe("ffmpeg -i a.mp4 -map 0:v:0 -map '0:a:0?' -c copy -movflags +faststart b.mp4");
+  });
+  it('cuts one part', () => {
+    expect(command({ ...copied, parts: [{ file: 0, start: 2, end: 5 }], removeSound: true })).toBe(
+      'ffmpeg -ss 2 -t 3 -i a.mp4 -map 0:v:0 -c copy -movflags +faststart b.mp4',
+    );
+  });
+  it('rounds starts up, as the key frame before would be used otherwise', () => {
+    expect(command({ ...copied, parts: [{ file: 0, start: 4.0234, end: 6 }] })).toContain('-ss 4.024 -t 1.976 ');
+    // Rounding errors aren't worth a millisecond.
+    expect(command({ ...copied, parts: [{ file: 0, start: 2.0000000001, end: 6 }] })).toContain('-ss 2 -t 4 ');
+  });
+  it('joins parts through a list inside the command', () => {
+    const parts = [{ file: 0, start: 4, end: 5.6 }, { file: 0, start: 0, end: 1.6 }];
+    const text = command({ ...copied, parts }, "it's é.mp4");
+    const [, list] = /^ffmpeg -f concat -safe 0 -protocol_whitelist file,data -i 'data:text\/plain;base64,([\w+/=]+)' -map 0:v:0 -map '0:a:0\?' -c copy -movflags \+faststart b.mp4$/.exec(
+      text.replace("'file,data'", 'file,data'),
+    )!;
+    expect(new TextDecoder().decode(Uint8Array.from(atob(list!), (char) => char.charCodeAt(0)))).toBe(
+      `ffconcat version 1.0
+file 'file:it'\\''s é.mp4'
+inpoint 4
+outpoint 5.6
+duration 1.6
+file 'file:it'\\''s é.mp4'
+inpoint 0
+outpoint 1.6
+duration 1.6
+`,
+    );
+  });
+});

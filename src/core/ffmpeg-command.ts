@@ -232,8 +232,41 @@ function inputArgs(recipe: Job, names: string[], effort: Effort): string[] {
   return [...opened, ...(thrifty ? ['-filter_complex_threads', '1'] : []), ...joined(inputsGraph(recipe, parts), hasAudio)];
 }
 
+/** Rounded up, as FFmpeg goes back to the key frame before if a time is even slightly too early. */
+const roundUp = (value: number) => Math.ceil(Number((value * 1000).toFixed(3))) / 1000;
+
+/** The parts of a file as a list for FFmpeg to join, inside an address so that no other file is needed. */
+function partList(parts: readonly Cut[], name: string): string {
+  // Without "file:", FFmpeg would look for the file inside the address.
+  const file = `file 'file:${name.replaceAll("'", `'\\''`)}'`;
+  const lines = parts.flatMap(({ start, end }) => {
+    const from = roundUp(start);
+    return [file, `inpoint ${number(from)}`, `outpoint ${number(end)}`, `duration ${number(end - from)}`];
+  });
+  const bytes = new TextEncoder().encode(['ffconcat version 1.0', ...lines, ''].join('\n'));
+  return `data:text/plain;base64,${btoa(Array.from(bytes, (byte) => String.fromCharCode(byte)).join(''))}`;
+}
+
+/** Copies the compressed video as it is. Every part has to start at a key frame. */
+function copyArgs(recipe: Recipe, name: string, output: string): string[] {
+  const { parts, container } = recipe;
+  const [first] = parts ?? [];
+  const input =
+    parts && parts.length > 1
+      ? ['-f', 'concat', '-safe', '0', '-protocol_whitelist', 'file,data', '-i', partList(parts, name)]
+      : [...(first ? seek(roundUp(first.start), first.end) : []), '-i', name];
+  return [
+    ...input,
+    ...['-map', '0:v:0', ...(isSilent(recipe) ? [] : ['-map', '0:a:0?'])],
+    ...['-c', 'copy'],
+    ...wrapping[container],
+    output,
+  ];
+}
+
 /** `names` are the paths of the recipe's inputs. */
 export function ffmpegArgs(recipe: Recipe, names: string[], output: string, effort: Effort): string[] {
+  if (recipe.copy) return copyArgs(recipe, names[0]!, output);
   const { container, quality } = recipe;
   const animation = container === 'webp';
   const silent = isSilent(recipe);
