@@ -3,9 +3,11 @@ import {
   EncodedPacketSink,
   EncodedVideoPacketSource,
   Output,
+  PCM_AUDIO_CODECS,
   type EncodedPacket,
   type Input,
   type InputAudioTrack,
+  type InputTrack,
   type InputVideoTrack,
 } from 'mediabunny';
 import type { Container, CopyFit } from '../../core/ffmpeg-command';
@@ -97,7 +99,7 @@ async function endOfCopy(sink: EncodedPacketSink, first: EncodedPacket, end: num
 }
 
 /** What Mediabunny can put in an MP4, but hardly any player expects there. */
-const UNUSUAL_IN_MP4 = ['vp8', 'vorbis'];
+const UNUSUAL_IN_MP4: readonly string[] = ['vp8', 'vorbis', ...PCM_AUDIO_CODECS];
 
 /** Which formats can hold a file's picture and sound as they are. */
 export async function copyFits(input: Input, track: InputVideoTrack): Promise<Partial<Record<Container, CopyFit>>> {
@@ -178,6 +180,13 @@ async function run(lanes: Lane[], signal: AbortSignal, onTime: (time: number) =>
   }
 }
 
+/** What a file says about a track, such as its language. */
+async function trackTags(track: InputTrack) {
+  const [language, name, disposition] = await Promise.all([track.getLanguageCode(), track.getName(), track.getDisposition()]);
+  // Some files have other kinds of codes, which Mediabunny doesn't write.
+  return { languageCode: /^[a-z]{3}$/.test(language) ? language : undefined, name: name ?? undefined, disposition };
+}
+
 async function videoLane(output: Output, track: InputVideoTrack, parts: readonly Cut[]): Promise<Lane> {
   const [codec, config, rotation, flip, canBeTransparent] = await Promise.all([
     track.getCodec(),
@@ -187,7 +196,7 @@ async function videoLane(output: Output, track: InputVideoTrack, parts: readonly
     track.canBeTransparent(),
   ]);
   const source = new EncodedVideoPacketSource(codec!);
-  output.addVideoTrack(source, { rotation, flip, canBeTransparent });
+  output.addVideoTrack(source, { ...(await trackTags(track)), rotation, flip, canBeTransparent });
   return {
     packets: videoPackets(new EncodedPacketSink(track), parts),
     add: (packet) => source.add(packet, { decoderConfig: config ?? undefined }),
@@ -198,7 +207,7 @@ async function videoLane(output: Output, track: InputVideoTrack, parts: readonly
 async function audioLane(output: Output, track: InputAudioTrack, parts: readonly Cut[]): Promise<Lane> {
   const [codec, config] = await Promise.all([track.getCodec(), track.getDecoderConfig()]);
   const source = new EncodedAudioPacketSource(codec!);
-  output.addAudioTrack(source);
+  output.addAudioTrack(source, await trackTags(track));
   return {
     packets: audioPackets(new EncodedPacketSink(track), parts),
     add: (packet) => source.add(packet, { decoderConfig: config ?? undefined }),
@@ -230,13 +239,17 @@ async function* videoPackets(sink: EncodedPacketSink, parts: readonly Cut[]): As
 /** Sound comes in packets that can't be cut either, so each goes to the part that has its middle. */
 async function* audioPackets(sink: EncodedPacketSink, parts: readonly Cut[]): AsyncGenerator<EncodedPacket, void> {
   let offset = 0;
+  /** When packets differ in length, the first of a part can reach further back than the last of the part before. */
+  let latest = 0;
   for (const { start, end } of parts) {
     const first = (await sink.getPacket(start)) ?? (await sink.getFirstPacket());
     if (!first) return;
     for await (const packet of sink.packets(first)) {
       const middle = packet.timestamp + packet.duration / 2;
       if (middle >= end) break;
-      if (middle >= start) yield packet.clone({ timestamp: Math.max(0, packet.timestamp - start + offset) });
+      if (middle < start) continue;
+      latest = Math.max(latest, packet.timestamp - start + offset);
+      yield packet.clone({ timestamp: latest });
     }
     offset += end - start;
   }

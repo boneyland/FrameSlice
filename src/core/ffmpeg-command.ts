@@ -15,6 +15,12 @@ export type RecipeInput = Size & {
   squarePixels: boolean;
   hasAudio: boolean;
   frameRate: number;
+  /** When the first sound or picture comes, in seconds. Left out when that is zero. */
+  startTime?: number;
+  /** Whether there is picture from before zero, which isn't meant to be shown. Trimming without encoding leaves some. */
+  hidesStart?: boolean;
+  /** As Mediabunny calls it. */
+  codec?: string | null;
   /** Formats left out can't hold the picture. */
   copies?: Partial<Record<Container, CopyFit>>;
 };
@@ -189,7 +195,14 @@ function inputsGraph(recipe: Job, parts: readonly Cut[]): string {
   return [...prepared, ...concat(recipe, pads, hasAudio)].join(';');
 }
 
-const seek = (start: number, end: number) => ['-ss', number(start), '-t', number(end - start)];
+/**
+ * FFmpeg counts from when a file starts, unlike the rest of the app, which goes by the times in it. Files that start
+ * before zero don't need this, as FFmpeg counts from zero there.
+ */
+const seek = ({ startTime = 0 }: RecipeInput, start: number, end: number) => [
+  ...(startTime > 0 ? ['-seek_timestamp', '1'] : []),
+  ...['-ss', number(start), '-t', number(end - start)],
+];
 
 /**
  * Whether every part opens its file separately. Splitting one input would hold everything that plays later in memory,
@@ -211,7 +224,7 @@ function inputArgs(recipe: Job, names: string[], effort: Effort): string[] {
     const cut = parts?.[0];
     const filters = videoFilters(recipe);
     return [
-      ...(cut ? seek(cut.start, cut.end) : []),
+      ...(cut ? seek(inputs[cut.file]!, cut.start, cut.end) : []),
       ...['-i', names[cut?.file ?? 0]!],
       ...['-map', '0:v:0', ...(isSilent(recipe) ? [] : ['-map', '0:a:0?'])],
       ...(filters.length ? ['-vf', filters.join(',')] : []),
@@ -220,13 +233,13 @@ function inputArgs(recipe: Job, names: string[], effort: Effort): string[] {
   const joined = (graph: string, hasAudio: boolean) => ['-filter_complex', graph, '-map', '[v]', ...(hasAudio ? ['-map', '[a]'] : [])];
   const hasAudio = inputs.some((input) => input.hasAudio);
   if (!opensEachPart(recipe)) {
-    return [...seek(parts[0]!.start, parts.at(-1)!.end), '-i', names[0]!, ...joined(splitGraph(recipe, parts), hasAudio)];
+    return [...seek(inputs[0]!, parts[0]!.start, parts.at(-1)!.end), '-i', names[0]!, ...joined(splitGraph(recipe, parts), hasAudio)];
   }
   // WebAssembly has a fixed number of threads, which decoders for every part would soon use up.
   const thrifty = effort === 'fast';
   const opened = parts.flatMap(({ file, start, end }) => [
     ...(thrifty ? ['-threads', '1'] : []),
-    ...seek(start, end),
+    ...seek(inputs[file]!, start, end),
     ...['-i', names[file]!],
   ]);
   return [...opened, ...(thrifty ? ['-filter_complex_threads', '1'] : []), ...joined(inputsGraph(recipe, parts), hasAudio)];
@@ -247,18 +260,29 @@ function partList(parts: readonly Cut[], name: string): string {
   return `data:text/plain;base64,${btoa(Array.from(bytes, (byte) => String.fromCharCode(byte)).join(''))}`;
 }
 
+/** Why there is no command that makes this edit, or null when there is. */
+export function commandBlocker({ copy, inputs, parts }: Recipe): string | null {
+  // FFmpeg's lists don't cut such files where they're told to, so footage would play twice.
+  return copy && parts && parts.length > 1 && inputs[0]!.hidesStart
+    ? 'FFmpeg can’t join parts of this file without encoding, as it was trimmed that way before. Use Export, or choose another quality.'
+    : null;
+}
+
 /** Copies the compressed video as it is. Every part has to start at a key frame. */
 function copyArgs(recipe: Recipe, name: string, output: string): string[] {
-  const { parts, container } = recipe;
+  const { inputs, parts, container } = recipe;
+  const [source] = inputs;
   const [first] = parts ?? [];
   const input =
     parts && parts.length > 1
       ? ['-f', 'concat', '-safe', '0', '-protocol_whitelist', 'file,data', '-i', partList(parts, name)]
-      : [...(first ? seek(roundUp(first.start), first.end) : []), '-i', name];
+      : [...(first ? seek(source!, roundUp(first.start), first.end) : []), '-i', name];
   return [
     ...input,
     ...['-map', '0:v:0', ...(isSilent(recipe) ? [] : ['-map', '0:a:0?'])],
     ...['-c', 'copy'],
+    // Apple's players refuse H.265 under the name FFmpeg gives it.
+    ...(container === 'mp4' && source!.codec === 'hevc' ? ['-tag:v', 'hvc1'] : []),
     ...wrapping[container],
     output,
   ];

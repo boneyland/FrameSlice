@@ -240,8 +240,8 @@ function mountQuality(editor: Editor, onCopyPlan: OnCopyPlan, signal: AbortSigna
     if (previous.copy && !copy) ended = true;
     show();
   });
-  onCopyPlan((plan) => {
-    added = plan ? copyLabel(plan, plan.parts.length) : '';
+  onCopyPlan((plan, problem) => {
+    added = plan ? copyLabel(plan, plan.parts.length) : (problem ?? '');
     show();
   });
 }

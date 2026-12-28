@@ -1,5 +1,5 @@
 import type { Container, CopyFit, Recipe } from './ffmpeg-command';
-import { toEven } from './resize';
+import { outputSize } from './resize';
 
 const names: Record<Container, string> = { mp4: 'MP4', webm: 'WebM', webp: 'WebP' };
 
@@ -19,8 +19,9 @@ export function copyBlocker(recipe: Recipe): string | null {
   if (input!.width !== source.width || input!.height !== source.height) return 'Not available when the frame size comes from another video.';
   if (orientation.rotation || orientation.mirrored) return 'Not available with a turn or flip.';
   if (crop.width < source.width || crop.height < source.height) return 'Not available with a crop.';
-  // Exports round odd sizes, which is no choice of the user's.
-  if (output.width !== toEven(source.width) || output.height !== toEven(source.height)) return 'Not available with a new size.';
+  // Exports round odd sizes and shrink huge ones, which is no choice of the user's.
+  const untouched = outputSize(source, { mode: 'crop' });
+  if (output.width !== untouched.width || output.height !== untouched.height) return 'Not available with a new size.';
   if (frameRate !== null) return 'Not available with a new frame rate.';
   const fit = input!.copies?.[container] ?? 'picture';
   if (fit === 'yes' || (fit === 'sound' && removeSound)) return null;

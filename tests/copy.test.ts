@@ -29,6 +29,12 @@ describe('copying', () => {
     const recipe = { ...plain, source, inputs: [{ ...fits('yes')[0]!, ...source }], crop: { x: 0, y: 0, ...source }, output: { width: 854, height: 482 } };
     expect(copyBlocker(recipe)).toBeNull();
   });
+  it('is possible for videos so large that exports shrink them', () => {
+    const source = { width: 8192, height: 4320 };
+    const recipe = { ...plain, source, inputs: [{ ...fits('yes')[0]!, ...source }], crop: { x: 0, y: 0, ...source }, output: { width: 7680, height: 4050 } };
+    expect(copyBlocker(recipe)).toBeNull();
+    expect(copyBlocker({ ...recipe, output: { width: 3840, height: 2026 } })).toBe('Not available with a new size.');
+  });
   it.each<[Partial<Recipe>, string]>([
     [{ container: 'webp' }, 'Not available for WebP animations.'],
     [{ inputs: [...fits('yes'), ...fits('yes')] }, 'Not available when joining files.'],

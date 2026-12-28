@@ -25,7 +25,7 @@ export async function openClip(file: File): Promise<Clip> {
     if (!track) throw new ClipError('This file has no video in it.');
     const decodable = typeof VideoDecoder !== 'undefined' && (await track.canDecode());
 
-    const [width, height, pixel, duration, stats, audio, hdr, copies] = await Promise.all([
+    const [width, height, pixel, duration, stats, audio, hdr, copies, startTime, pictureStart, codec] = await Promise.all([
       track.getDisplayWidth(),
       track.getDisplayHeight(),
       track.getPixelAspectRatio(),
@@ -34,6 +34,9 @@ export async function openClip(file: File): Promise<Clip> {
       input.getPrimaryAudioTrack(),
       track.hasHighDynamicRange(),
       copyFits(input, track),
+      input.getFirstTimestamp(),
+      track.getFirstTimestamp(),
+      track.getCodec(),
     ]);
     return {
       file,
@@ -47,6 +50,10 @@ export async function openClip(file: File): Promise<Clip> {
         duration,
         frameRate: stats.averagePacketRate,
         copies,
+        startTime,
+        // Less is a rounding error.
+        hidesStart: pictureStart < -0.0005,
+        codec,
       },
       decodable,
       hdr,

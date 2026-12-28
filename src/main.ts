@@ -86,7 +86,7 @@ async function open([file, ...rest]: File[]) {
     mountTimeline(clips, editor, player, signal);
     mountInspector(editor, onCopyPlan, signal);
     mountHistory(editor, signal);
-    mountSubtitles(clips, editor, signal);
+    mountSubtitles(clips, editor, onCopyPlan, signal);
     mountCommand(clips, editor, onCopyPlan, signal);
     mountExport(clips, editor, player, onCopyPlan, signal);
     const { add, report } = adder(clips, editor, player, signal);

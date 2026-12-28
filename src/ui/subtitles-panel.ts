@@ -1,13 +1,15 @@
 import { formatSrt, joinTracks, retimeCues, type CueTrack } from '../core/subtitles';
 import type { Clip } from '../media/clip';
 import { chooseDestination } from '../media/destination';
+import type { CopyPlan } from '../media/export/copy';
 import { ExportError } from '../media/export/types';
 import { urgently } from '../media/priority';
 import type { Editor, SourceInfo } from '../state/editor';
+import type { OnCopyPlan } from './copy-plan';
 import { byId } from './dom';
 
 /** Saves the video's own subtitles as a separate file, timed to match the edit. */
-export function mountSubtitles(clips: ReadonlyMap<SourceInfo, Clip>, editor: Editor, signal: AbortSignal) {
+export function mountSubtitles(clips: ReadonlyMap<SourceInfo, Clip>, editor: Editor, onCopyPlan: OnCopyPlan, signal: AbortSignal) {
   const find = byId<HTMLButtonElement>('find-subtitles');
   const found = byId('subtitles-found');
   const select = byId<HTMLSelectElement>('subtitle-track');
@@ -17,6 +19,12 @@ export function mountSubtitles(clips: ReadonlyMap<SourceInfo, Clip>, editor: Edi
   const known = new Map<SourceInfo, { tracks: CueTrack[]; images: number }>();
   let tracks: CueTrack[] = [];
   let reading: AbortController | null = null;
+  let writing = false;
+  /** Copies can start early and keep more than was asked for, so their lines are timed to this instead. */
+  let plan: CopyPlan | null = null;
+
+  /** Until it's known what a copy keeps, its lines can't be timed. */
+  const updateSave = () => (save.disabled = writing || (editor.state.copy && !plan));
 
   const say = (text: string, tone: 'info' | 'error' = 'info') => {
     status.textContent = text;
@@ -51,6 +59,12 @@ export function mountSubtitles(clips: ReadonlyMap<SourceInfo, Clip>, editor: Edi
     if (!reading && files !== previous.files) show();
   });
 
+  onCopyPlan((next) => {
+    plan = next;
+    updateSave();
+  });
+  editor.subscribe(updateSave);
+
   const read = async () => {
     const job = new AbortController();
     reading = job;
@@ -76,9 +90,10 @@ export function mountSubtitles(clips: ReadonlyMap<SourceInfo, Clip>, editor: Edi
   };
 
   const write = async () => {
-    const cues = retimeCues(tracks[Number(select.value)]!.cues, editor.state.parts);
+    const cues = retimeCues(tracks[Number(select.value)]!.cues, plan?.parts ?? editor.state.parts);
     if (cues.length === 0) return say('No subtitles fall inside the parts you’re keeping.');
-    save.disabled = true;
+    writing = true;
+    updateSave();
     try {
       const destination = await chooseDestination(clips.get(editor.state.files[0]!)!.file.name, 'srt');
       if (!destination) return;
@@ -89,12 +104,14 @@ export function mountSubtitles(clips: ReadonlyMap<SourceInfo, Clip>, editor: Edi
         await destination.discard();
         throw error;
       }
-      if (!signal.aborted) say(`Saved ${destination.name} (${cues.length} ${cues.length === 1 ? 'line' : 'lines'}). If you change the cut, save it again.`);
+      if (!signal.aborted) say(`Saved ${destination.name} (${cues.length} ${cues.length === 1 ? 'line' : 'lines'}). If you change the cut or switch to or from Original quality, save it again.`);
     } catch (error) {
       console.error(error);
       if (!signal.aborted) say(`Couldn’t save the subtitles: ${(error as Error).message}`, 'error');
     } finally {
-      save.disabled = false;
+      writing = false;
+      // Otherwise the button belongs to another video by now.
+      if (!signal.aborted) updateSave();
     }
   };
 

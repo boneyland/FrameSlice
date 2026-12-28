@@ -37,6 +37,7 @@ For the copying: Mediabunny's packet sinks and sources, rather than its `Convers
 - Ends can be a few frames late, as frames are stored out of order and the last one needs those around it.
 - Sound is cut between its own packets, about 20 ms each, so joins can click faintly.
 - For several parts, the command passes FFmpeg its list of parts inside the command, base64-encoded, so its times can't be read or edited by hand. Videos with B-frames can show a frame or so with the wrong timing at joins. Tried with FFmpeg 8.1: one part comes out clean. For MKV files with B-frames, FFmpeg also stores some footage from before the start, which it marks not to be shown. The app's own export has none of these problems.
+- FFmpeg's lists cut files that hide footage before zero in the wrong places, as MP4s trimmed without encoding do. So there is no command for joining parts of those, and the app says why. (Added after the review.)
 
 ## Not included
 

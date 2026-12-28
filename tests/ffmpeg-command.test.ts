@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ffmpegArgs, ffmpegCommand, openInputs, quote, videoFilters, type Recipe } from '../src/core/ffmpeg-command';
+import { commandBlocker, ffmpegArgs, ffmpegCommand, openInputs, quote, videoFilters, type Recipe } from '../src/core/ffmpeg-command';
 
 const plain: Recipe = {
   source: { width: 1280, height: 720 },
@@ -69,6 +69,16 @@ describe('command', () => {
     expect(ffmpegCommand({ ...plain, parts }, ['a.mov'], 'b.mp4', 'posix')).toContain(
       "ffmpeg -ss 5 -t 2.5 -i a.mov -ss 1 -t 1 -i a.mov -filter_complex '[0:v:0][0:a:0][1:v:0][1:a:0]concat=n=2:v=1:a=1[v][a]' -map '[v]' -map '[a]'",
     );
+  });
+  it('goes by the times in files that don’t start at zero', () => {
+    const late: Recipe = { ...plain, inputs: [{ ...plain.inputs[0]!, startTime: 3 }] };
+    const [a, b] = [{ file: 0, start: 5, end: 7 }, { file: 0, start: 8, end: 9 }];
+    const command = (parts: Recipe['parts'], copy = false) => ffmpegCommand({ ...late, parts, copy }, ['a.mkv'], 'b.mp4', 'posix');
+    expect(command(null)).not.toContain('-seek_timestamp');
+    expect(command([a])).toContain('ffmpeg -seek_timestamp 1 -ss 5 -t 2 -i a.mkv ');
+    expect(command([a], true)).toContain('ffmpeg -seek_timestamp 1 -ss 5 -t 2 -i a.mkv ');
+    expect(command([a, b])).toContain('ffmpeg -seek_timestamp 1 -ss 5 -t 4 -i a.mkv ');
+    expect(command([b, a])).toContain('ffmpeg -seek_timestamp 1 -ss 8 -t 1 -i a.mkv -seek_timestamp 1 -ss 5 -t 2 -i a.mkv ');
   });
   it('goes easy on threads when many inputs are open in WebAssembly', () => {
     const parts = [{ file: 0, start: 5, end: 7 }, { file: 0, start: 1, end: 2 }];
@@ -150,6 +160,21 @@ describe('copying', () => {
     expect(command({ ...copied, parts: [{ file: 0, start: 2, end: 5 }], removeSound: true })).toBe(
       'ffmpeg -ss 2 -t 3 -i a.mp4 -map 0:v:0 -c copy -movflags +faststart b.mp4',
     );
+  });
+  it('gives H.265 the name that Apple’s players know, in MP4', () => {
+    const hevc: Recipe = { ...copied, inputs: [{ ...plain.inputs[0]!, codec: 'hevc' }] };
+    expect(command(hevc)).toContain('-c copy -tag:v hvc1 ');
+    expect(command({ ...hevc, container: 'webm' })).not.toContain('-tag');
+    expect(command({ ...hevc, copy: false })).not.toContain('-tag');
+  });
+  it('can’t join parts of a file with hidden footage before its start', () => {
+    const inputs = [{ ...plain.inputs[0]!, hidesStart: true }];
+    const parts = [{ file: 0, start: 4, end: 5 }, { file: 0, start: 0, end: 1 }];
+    expect(commandBlocker({ ...copied, inputs, parts })).toContain('can’t join parts');
+    expect(commandBlocker({ ...copied, inputs, parts: parts.slice(1) })).toBeNull();
+    expect(commandBlocker({ ...copied, inputs, parts: null })).toBeNull();
+    expect(commandBlocker({ ...copied, parts })).toBeNull();
+    expect(commandBlocker({ ...plain, inputs, parts })).toBeNull();
   });
   it('rounds starts up, as the key frame before would be used otherwise', () => {
     expect(command({ ...copied, parts: [{ file: 0, start: 4.0234, end: 6 }] })).toContain('-ss 4.024 -t 1.976 ');

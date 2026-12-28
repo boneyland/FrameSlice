@@ -89,7 +89,7 @@ The FFmpeg command shown in the app, folded away at the end of the settings, com
 - It's for trimming, cutting out and reordering parts of a single file. Crops, turns, flips, a new size or frame rate, and joining files all need encoding. The file format also has to hold the codecs in the file: H.264 fits in MP4, but not in WebM. A note below the menu says what rules it out.
 - Copied video can only start at a key frame, a picture stored whole, which most videos have every few seconds. So parts can start early, and the note says by how much. Where no key frame follows a cut-out section in time, that section stays in, and the note says so. Ends can be a few frames late.
 - Sound can only be cut about every 20 ms, so joins can click faintly.
-- The FFmpeg command copies too. For several parts, the list of them is encoded inside the command, so its times can't be edited by hand, and joins may stutter for a frame. For MKV files with B-frames, FFmpeg also stores some footage from before the start, marked not to be shown. A few players show it anyway.
+- The FFmpeg command copies too. For several parts, the list of them is encoded inside the command, so its times can't be edited by hand, and joins may stutter for a frame. There is no command for joining parts of a file that was itself trimmed without encoding, as FFmpeg would repeat footage. For MKV files with B-frames, FFmpeg also stores some footage from before the start, marked not to be shown. A few players show it anyway.
 
 ## Animated WebP
 
@@ -184,7 +184,7 @@ Edits are always applied in the same order: rotate, mirror, crop, resize. The cr
 
 ## Subtitles
 
-Exports contain picture and sound only. **Find subtitles** reads the text subtitles inside the videos, with FFmpeg, and saves one track as an `.srt` file timed to match the cut. Tracks in the same language are combined across files. Most players load it by themselves when its name matches the video's.
+Exports contain picture and sound only. **Find subtitles** reads the text subtitles inside the videos, with FFmpeg, and saves one track as an `.srt` file timed to match the cut, or what is really kept with **Original** as the quality. Tracks in the same language are combined across files. Most players load it by themselves when its name matches the video's.
 
 ## Limits
 

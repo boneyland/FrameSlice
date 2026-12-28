@@ -119,6 +119,22 @@ describe('copying', () => {
     expect(await result.input.computeDuration()).toBeLessThan(length + 0.05);
     if (name === 'late-picture.mkv') expect(video[0]!.timestamp).toBeCloseTo(parts ? 1 : 1.5, 1);
   });
+  it.each([2.06, 2.26, 2.58])('joins parts where a long sound packet follows a short one, at %d', async (end) => {
+    const { sound } = await copy('vorbis.webm', [part(2, end), part(0.4, 1.5)], { container: 'webm' });
+    const times = (await packetsOf(sound!)).map(({ timestamp }) => timestamp);
+    expect(times).toEqual([...times].sort((a, b) => a - b));
+  });
+  it('joins parts of a file with hidden footage before its start', async () => {
+    const { video, result } = await copy('hidden.mp4', [part(1, 2), part(0, 0.4)]);
+    const { length } = await planFor('hidden.mp4', [part(1, 2), part(0, 0.4)]);
+    expect(Math.abs((await result.input.computeDuration()) - length)).toBeLessThan(0.05);
+    expect(video[0]!.type).toBe('key');
+  });
+  it('keeps the language and name of tracks', async () => {
+    const { result, sound } = await copy('vorbis.webm', null, { container: 'webm' });
+    expect([await sound!.getLanguageCode(), await sound!.getName()]).toEqual(['fra', 'Commentaire']);
+    expect(await result.track.getLanguageCode()).toBe('jpn');
+  });
   it('leaves the compressed video as it is', async () => {
     const { source, video } = await copy('bframes.mp4', null);
     const original = await packetsOf(source.track);
@@ -158,6 +174,11 @@ describe('what fits', () => {
       ({ getCodec: async () => codec, canBeTransparent: async () => false, getRotation: async () => 0, getFlip: async () => false }) as unknown as InputVideoTrack;
     expect(await copyFits(input, track('vp8'))).toEqual({ mp4: 'picture', webm: 'yes' });
     expect(await copyFits(input, track('vp9'))).toEqual({ mp4: 'sound', webm: 'yes' });
+  });
+  it.each(['pcm-s16', 'pcm-f32be', 'ulaw'])('keeps uncompressed sound (%s) out of MP4, which many players play without it', async (codec) => {
+    const input = { getPrimaryAudioTrack: async () => ({ getCodec: async () => codec }) } as unknown as Input;
+    const { track } = await clip('bframes.mp4');
+    expect(await copyFits(input, track)).toMatchObject({ mp4: 'sound' });
   });
   it('takes VP9 as WebM', async () => {
     const { input, track } = await clip('vp9.webm');

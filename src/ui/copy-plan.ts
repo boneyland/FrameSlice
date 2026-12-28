@@ -1,24 +1,33 @@
 import type { Clip } from '../media/clip';
 import { planCopy, type CopyPlan } from '../media/export/copy';
+import { ExportError } from '../media/export/types';
 import type { Editor, SourceInfo } from '../state/editor';
 
 /** Long enough to skip most of the steps of a drag, in milliseconds. */
 const PAUSE = 150;
 
-/** Calls the listener now and whenever the plan changes. It gets null when not copying, and while a plan is being made. */
-export type OnCopyPlan = (listener: (plan: CopyPlan | null) => void) => void;
+/**
+ * `plan` is null when not copying, while one is being made, and when that failed. `problem` then says why, for showing to
+ * the user.
+ */
+type Listener = (plan: CopyPlan | null, problem: string | null) => void;
+
+/** Calls the listener now and whenever the plan changes. */
+export type OnCopyPlan = (listener: Listener) => void;
 
 /** Works out what copying the video would keep, for as long as that is the quality chosen. */
 export function mountCopyPlan(clips: ReadonlyMap<SourceInfo, Clip>, editor: Editor, signal: AbortSignal): OnCopyPlan {
-  const listeners: ((plan: CopyPlan | null) => void)[] = [];
+  const listeners: Listener[] = [];
   let plan: CopyPlan | null = null;
+  let problem: string | null = null;
   /** What the plan is for, or is being made for. */
   let wanted = '';
   let timer = 0;
-  const show = (next: CopyPlan | null) => {
-    if (next === plan) return;
+  const show = (next: CopyPlan | null, why: string | null = null) => {
+    if (next === plan && why === problem) return;
     plan = next;
-    for (const listener of listeners) listener(plan);
+    problem = why;
+    for (const listener of listeners) listener(plan, problem);
   };
 
   editor.subscribe(({ copy, files, removeSound }) => {
@@ -37,8 +46,10 @@ export function mountCopyPlan(clips: ReadonlyMap<SourceInfo, Clip>, editor: Edit
         const made = await planCopy(track, sound, parts);
         if (key === wanted && !signal.aborted) show(made);
       } catch (error) {
-        // Exporting runs into the same problem, and says so.
-        if (!signal.aborted) console.error(error);
+        if (signal.aborted) return;
+        console.error(error);
+        if (key !== wanted) return;
+        show(null, error instanceof ExportError ? error.message : 'Couldn’t work out how to copy this video. Choose another quality.');
       }
     }, PAUSE);
   });
@@ -46,6 +57,6 @@ export function mountCopyPlan(clips: ReadonlyMap<SourceInfo, Clip>, editor: Edit
 
   return (listener) => {
     listeners.push(listener);
-    listener(plan);
+    listener(plan, problem);
   };
 }

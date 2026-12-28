@@ -125,3 +125,51 @@ test('a full disk is reported', async ({ page }) => {
   await expect(page.locator('#export-status')).toHaveText('Export failed: The disk is full');
   await expect(page.locator('#export')).toBeEnabled();
 });
+
+test('subtitles are timed to what the copy keeps', async ({ page }) => {
+  test.setTimeout(60_000);
+  await openApp(page, { name: 'a.webm', clip: 'subtitled' });
+  await page.selectOption('#container', 'webm');
+  await trimStart(page, '1');
+  await page.click('#find-subtitles');
+  const save = page.locator('#save-subtitles');
+  await expect(save).toBeVisible({ timeout: 30_000 });
+  const written = await page.evaluateHandle(() => {
+    const texts: string[] = [];
+    const write = async (bytes: Uint8Array) => void texts.push(new TextDecoder().decode(bytes));
+    const file = { write, close: async () => {}, abort: async () => {} };
+    const handle = { name: 'a.srt', createWritable: async () => file, getFile: async () => new File([], 'a.srt') };
+    (window as { showSaveFilePicker?: unknown }).showSaveFilePicker = async () => handle;
+    return texts;
+  });
+  const texts = () => written.jsonValue();
+  await save.click();
+  await expect.poll(texts).toEqual([expect.stringContaining('00:00:01,000 --> 00:00:02,000')]);
+  // The only key frame is the first frame, so the copy starts there. Until that is known, there's nothing to save.
+  await page.selectOption('#quality', 'original');
+  await expect(save).toBeEnabled();
+  await save.click();
+  await expect.poll(async () => (await texts())[1]).toContain('00:00:02,000 --> 00:00:03,000');
+});
+
+test('a copy that can’t be planned is explained', async ({ page }) => {
+  await openApp(page);
+  await page.selectOption('#container', 'webm');
+  await page.click('#command-details summary');
+  // As when no frame turns out to be a real key frame.
+  await page.evaluate(async () => {
+    // By the very address the app loaded it from, or it would be another copy.
+    const { name } = performance.getEntriesByType('resource').find(({ name }) => name.includes('/deps/mediabunny.js'))!;
+    const { EncodedPacketSink } = await import(name);
+    EncodedPacketSink.prototype.getKeyPacket = async () => null;
+    EncodedPacketSink.prototype.getFirstKeyPacket = async () => null;
+  });
+  await page.selectOption('#quality', 'original');
+  const problem = 'This video can’t be copied as it is. Choose another quality.';
+  await expect(note(page)).toHaveText(problem);
+  await expect(page.locator('#command-note')).toHaveText(problem);
+  await expect(page.locator('#copy-command')).toBeDisabled();
+  await page.selectOption('#quality', 'low');
+  await expect(note(page)).toBeHidden();
+  await expect(page.locator('#copy-command')).toBeEnabled();
+});
