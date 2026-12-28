@@ -13,6 +13,7 @@ const plain: Recipe = {
   quality: 'high',
   reduceNoise: false,
   removeSound: false,
+  copy: false,
 };
 
 describe('filters', () => {

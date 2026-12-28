@@ -49,6 +49,7 @@ const exportClip = (page: Page, name: string, options: Options = {}) =>
         quality: 'medium',
         reduceNoise: false,
         removeSound: true,
+        copy: false,
         ...edits,
       };
       const destination = (await chooseDestination(name, recipe.container))!;

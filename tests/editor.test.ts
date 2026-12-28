@@ -531,3 +531,41 @@ describe('custom ratios', () => {
     expect(editor.state.ratio).toBe('free');
   });
 });
+
+describe('original quality', () => {
+  const copyable = { ...source, copies: { mp4: 'yes' } } as const;
+  it('leaves the chosen quality alone', () => {
+    const editor = new Editor(copyable, { quality: 'low' });
+    editor.update({ copy: true });
+    expect(editor.recipe).toMatchObject({ copy: true, quality: 'low' });
+    expect(editor.canUndo).toBe(false);
+    expect(editor.hasUnsavedEdits).toBe(false);
+    editor.reset();
+    expect(editor.state.copy).toBe(true);
+  });
+  it('ends with an edit that needs encoding, and undo doesn’t bring it back', () => {
+    const editor = new Editor(copyable, { quality: 'low' });
+    editor.update({ copy: true });
+    editor.setCrop({ x: 0, y: 0, width: 1000, height: 1000 });
+    expect(editor.state).toMatchObject({ copy: false, quality: 'low' });
+    editor.undo();
+    expect(editor.state.copy).toBe(false);
+  });
+  it('ends when redo brings back such an edit, or a file joins', () => {
+    const editor = new Editor(copyable);
+    editor.setCrop({ x: 0, y: 0, width: 1000, height: 1000 });
+    editor.undo();
+    editor.update({ copy: true });
+    editor.redo();
+    expect(editor.state.copy).toBe(false);
+    editor.undo();
+    editor.update({ copy: true });
+    editor.addFiles([{ ...copyable }], true);
+    expect(editor.state.copy).toBe(false);
+  });
+  it('can’t be chosen when it isn’t possible', () => {
+    const editor = new Editor(source);
+    editor.update({ copy: true });
+    expect(editor.state.copy).toBe(false);
+  });
+});

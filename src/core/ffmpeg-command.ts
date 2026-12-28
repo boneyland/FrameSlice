@@ -7,8 +7,17 @@ export type Container = 'mp4' | 'webm' | 'webp';
 /** How the picture trades detail against file size. */
 export type Quality = 'very-low' | 'low' | 'medium' | 'high' | 'very-high';
 
+/** Whether a file format can hold what is in a file without encoding it again, or else what it can't hold. */
+export type CopyFit = 'yes' | 'picture' | 'sound' | 'rotation';
+
 /** What the exporters need to know about a file. Its size is as displayed, with square pixels. */
-export type RecipeInput = Size & { squarePixels: boolean; hasAudio: boolean; frameRate: number };
+export type RecipeInput = Size & {
+  squarePixels: boolean;
+  hasAudio: boolean;
+  frameRate: number;
+  /** Formats left out can't hold the picture. */
+  copies?: Partial<Record<Container, CopyFit>>;
+};
 
 /** Everything FFmpeg needs to know to repeat an edit. */
 export type Recipe = {
@@ -28,6 +37,8 @@ export type Recipe = {
   reduceNoise: boolean;
   /** Leaves the sound out. WebP never has any. */
   removeSound: boolean;
+  /** Copies the compressed video as it is, instead of encoding it with `quality`. Only when nothing rules it out; see copy.ts. */
+  copy: boolean;
 };
 
 /** `best` suits a desktop FFmpeg; `fast` keeps encoding bearable in WebAssembly. */

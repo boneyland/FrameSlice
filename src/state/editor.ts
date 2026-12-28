@@ -1,4 +1,5 @@
-import type { Container, Quality, Recipe } from '../core/ffmpeg-command';
+import { copyBlocker } from '../core/copy';
+import type { Container, Quality, Recipe, RecipeInput } from '../core/ffmpeg-command';
 import {
   changeCrop,
   changeOrientation,
@@ -31,7 +32,7 @@ import { moveTrimEdge, shiftTrim, type Trim } from '../core/time';
 import type { Preferences } from './preferences';
 import { Store } from './store';
 
-export type SourceInfo = Size & { squarePixels: boolean; hasAudio: boolean; duration: number; frameRate: number };
+export type SourceInfo = RecipeInput & { duration: number };
 
 export type Edit = {
   /** The files on the track, end to end. Each has at least one part. */
@@ -51,6 +52,8 @@ export type Edit = {
   autoRate: boolean;
   container: Container;
   quality: Quality;
+  /** Keeps the original quality by copying the video. `quality` stays, for when that ends. */
+  copy: boolean;
   /** Only affects WebP. */
   reduceNoise: boolean;
   /** Leaves the sound out of the result. */
@@ -76,6 +79,7 @@ function untouched(source: SourceInfo, files: readonly SourceInfo[]): Edit {
     autoRate: true,
     container: 'mp4',
     quality: 'high',
+    copy: false,
     reduceNoise: false,
     removeSound: false,
   };
@@ -151,7 +155,7 @@ export class Editor extends Store<Edit> {
 
   override update(patch: Partial<Edit>) {
     const before = this.state;
-    const after = withDefaults({ ...before, ...patch });
+    const after = this.#settle({ ...before, ...patch });
     if (!this.#stepStart && !sameEdits(before, after)) this.#record(before);
     super.update(after);
   }
@@ -194,6 +198,12 @@ export class Editor extends Store<Edit> {
     this.#travel(this.#future, this.#past);
   }
 
+  /** Fits whatever depends on the other settings to them. Copying ends with the first edit that rules it out. */
+  #settle(edit: Edit): Edit {
+    const settled = withDefaults(edit);
+    return settled.copy && copyBlocker(this.#recipeOf(settled)) ? { ...settled, copy: false } : settled;
+  }
+
   #record(before: Edit) {
     this.#past.push(before);
     this.#future = [];
@@ -205,8 +215,8 @@ export class Editor extends Store<Edit> {
     const next = from.pop();
     if (!next) return;
     to.push(this.state);
-    const { container, quality, reduceNoise } = this.state;
-    super.update(withDefaults({ ...next, container, quality, reduceNoise }));
+    const { container, quality, copy, reduceNoise } = this.state;
+    super.update(this.#settle({ ...next, container, quality, copy, reduceNoise }));
   }
 
   /** Size of the whole picture as currently turned. */
@@ -254,9 +264,14 @@ export class Editor extends Store<Edit> {
 
   /** The parts to export, or null for the whole of a single file. */
   get kept(): Cut[] | null {
-    const parts = mergeTouching(toCuts(this.state.parts, this.spans));
-    const whole = this.state.files.length === 1 && parts.length === 1 && parts[0]!.start <= 0 && parts[0]!.end > this.duration - 0.001;
-    return whole ? null : parts;
+    return this.#keptOf(this.state);
+  }
+
+  #keptOf({ files, parts }: Edit): Cut[] | null {
+    const spans = fileSpans(files);
+    const merged = mergeTouching(toCuts(parts, spans));
+    const whole = files.length === 1 && merged.length === 1 && merged[0]!.start <= 0 && merged[0]!.end > spans[0]!.end - 0.001;
+    return whole ? null : merged;
   }
 
   reorient(change: OrientationChange) {
@@ -293,7 +308,7 @@ export class Editor extends Store<Edit> {
     if (this.#stepStart) this.#stepStart = join(this.#stepStart);
     this.#past = this.#past.map(join);
     this.#future = this.#future.map(join);
-    super.update(withDefaults(after));
+    super.update(this.#settle(after));
   }
 
   /** WebP starts out small and at a low frame rate, unless those were already chosen. Leaving it undoes that. */
@@ -386,17 +401,22 @@ export class Editor extends Store<Edit> {
 
   /** The whole edit in the form both exporters and the FFmpeg command work from. */
   get recipe(): Recipe {
-    const { orientation, crop, frameRate, container, quality, reduceNoise, removeSound } = this.state;
+    return this.#recipeOf(this.state);
+  }
+
+  #recipeOf(edit: Edit): Recipe {
+    const { files, orientation, crop, resize, frameRate, container, quality, copy, reduceNoise, removeSound } = edit;
     return {
       source: { width: this.source.width, height: this.source.height },
-      inputs: this.state.files,
+      inputs: files,
       orientation,
       crop,
-      output: this.output,
-      parts: this.kept,
+      output: outputSize(crop, resize),
+      parts: this.#keptOf(edit),
       frameRate,
       container,
       quality,
+      copy,
       reduceNoise,
       removeSound,
     };
@@ -404,8 +424,8 @@ export class Editor extends Store<Edit> {
 
   /** Undoes every edit, but keeps the files. The file format and its options aren't edits, so they stay. */
   reset() {
-    const { files, container, quality, reduceNoise } = this.state;
-    const fresh = { ...untouched(this.source, files), container, quality, reduceNoise };
+    const { files, container, quality, copy, reduceNoise } = this.state;
+    const fresh = { ...untouched(this.source, files), container, quality, copy, reduceNoise };
     this.update(fresh);
   }
 }
