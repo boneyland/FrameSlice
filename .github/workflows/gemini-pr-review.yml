@@ -19,8 +19,11 @@ permissions:
 
 jobs:
   review:
-    # Security guard for public repos: only run on PRs from repo owners/members/collaborators
-    if: contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.pull_request.author_association)
+    # Security guard for public repos: only run on PRs from repo owners/members/collaborators.
+    # And only on branches of this repo: PRs from forks get no secrets, so without a Gemini key every review would fail.
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.pull_request.author_association)
     runs-on: ubuntu-latest
     timeout-minutes: 10
 
