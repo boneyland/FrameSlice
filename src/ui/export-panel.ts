@@ -199,6 +199,7 @@ function mountEngineNote(clips: ReadonlyMap<SourceInfo, Clip>, editor: Editor, s
 }
 
 function describe(engine: Engine, { container }: Recipe, long: boolean): string {
+  if (engine.kind === 'copy') return '';
   if (engine.kind === 'ffmpeg') {
     const threads = engine.threads > 1 ? `${engine.threads} threads` : 'one thread';
     if (container === 'webp') {

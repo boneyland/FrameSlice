@@ -1,5 +1,6 @@
 import { ALL_FORMATS, BlobSource, Input, type InputVideoTrack } from 'mediabunny';
 import type { SourceInfo } from '../state/editor';
+import { copyFits } from './export/copy';
 
 export class ClipError extends Error {}
 
@@ -24,7 +25,7 @@ export async function openClip(file: File): Promise<Clip> {
     if (!track) throw new ClipError('This file has no video in it.');
     const decodable = typeof VideoDecoder !== 'undefined' && (await track.canDecode());
 
-    const [width, height, pixel, duration, stats, audio, hdr] = await Promise.all([
+    const [width, height, pixel, duration, stats, audio, hdr, copies] = await Promise.all([
       track.getDisplayWidth(),
       track.getDisplayHeight(),
       track.getPixelAspectRatio(),
@@ -32,6 +33,7 @@ export async function openClip(file: File): Promise<Clip> {
       track.computePacketStats(200),
       input.getPrimaryAudioTrack(),
       track.hasHighDynamicRange(),
+      copyFits(input, track),
     ]);
     return {
       file,
@@ -44,6 +46,7 @@ export async function openClip(file: File): Promise<Clip> {
         hasAudio: audio !== null,
         duration,
         frameRate: stats.averagePacketRate,
+        copies,
       },
       decodable,
       hdr,

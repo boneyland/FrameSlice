@@ -1,0 +1,217 @@
+import {
+  EncodedAudioPacketSource,
+  EncodedPacketSink,
+  EncodedVideoPacketSource,
+  Output,
+  type EncodedPacket,
+  type Input,
+  type InputAudioTrack,
+  type InputVideoTrack,
+} from 'mediabunny';
+import type { Container, CopyFit } from '../../core/ffmpeg-command';
+import { totalLength, type Cut } from '../../core/parts';
+import { ExportError, type RunExport } from './types';
+import { copyTags, outputFormat } from './webcodecs';
+
+/** What a copy will hold. */
+export type CopyPlan = {
+  /** From one key frame each, to the end of a frame. */
+  parts: Cut[];
+  /** How much footage is added in all by starting at key frames, in seconds. */
+  early: number;
+  length: number;
+};
+
+/**
+ * Frames are stored in the order they're decoded, which can differ from the order they're shown in. After this many that
+ * are all shown too late, no more are expected that aren't.
+ */
+const LOOKAHEAD = 32;
+/** Less than this into a frame is a rounding error. */
+const SLIVER = 0.0005;
+/** For the last frame of a file that doesn't say how long that is. */
+const SOME_FRAME = 1 / 30;
+
+/** Copied video can only start at a key frame, so this moves each part's start back to one. null is for the whole file. */
+export async function planCopy(track: InputVideoTrack, cuts: readonly Cut[] | null): Promise<CopyPlan> {
+  const sink = new EncodedPacketSink(track);
+  // Whatever comes before zero isn't meant to be shown.
+  const wanted = cuts ?? [{ file: 0, start: Math.max(0, await track.getFirstTimestamp()), end: Infinity }];
+  const parts: Cut[] = [];
+  let early = 0;
+  /** Where the part before was to end. */
+  let wantedEnd = -Infinity;
+  for (const { file, start, end } of wanted) {
+    const key = (await sink.getKeyPacket(start + SLIVER, { verifyKeyPackets: true })) ?? (await sink.getFirstKeyPacket({ verifyKeyPackets: true }));
+    if (!key) throw new ExportError('This video can’t be copied as it is. Choose another quality.');
+    const last = parts.at(-1);
+    const until = await endOfCopy(sink, key, end);
+    if (last && key.timestamp >= last.start && key.timestamp <= last.end) {
+      // Starting over at the key frame would show some footage twice, so what lies between the two stays in instead.
+      early += Math.max(0, start - wantedEnd);
+      last.end = Math.max(last.end, until);
+    } else {
+      early += Math.max(0, start - key.timestamp);
+      parts.push({ file, start: key.timestamp, end: until });
+    }
+    wantedEnd = end;
+  }
+  return { parts, early, length: totalLength(parts) };
+}
+
+/** Where a copy from a key frame up to `end` really ends, once every frame that others need is in it. */
+async function endOfCopy(sink: EncodedPacketSink, first: EncodedPacket, end: number): Promise<number> {
+  const options = { metadataOnly: true };
+  const nearest = await sink.getKeyPacket(end, options);
+  let packet: EncodedPacket | null = nearest && nearest.timestamp > first.timestamp ? nearest : first;
+  /** The latest frame seen so far, and the latest one that is to be kept. */
+  let seen = packet;
+  let kept = packet;
+  for (let late = 0; packet && late < LOOKAHEAD; packet = await sink.getNextPacket(packet, options)) {
+    if (packet.timestamp > seen.timestamp) seen = packet;
+    if (packet.timestamp < Math.max(end - SLIVER, kept.timestamp)) {
+      kept = seen;
+      late = 0;
+    } else late++;
+  }
+  return kept.timestamp + (kept.duration || SOME_FRAME);
+}
+
+/** Which formats can hold a file's picture and sound as they are. */
+export async function copyFits(input: Input, track: InputVideoTrack): Promise<Partial<Record<Container, CopyFit>>> {
+  const sound = await input.getPrimaryAudioTrack();
+  const [codec, soundCodec, transparent, rotation, flip] = await Promise.all([
+    track.getCodec(),
+    sound?.getCodec(),
+    track.canBeTransparent(),
+    track.getRotation(),
+    track.getFlip(),
+  ]);
+  const fit = (container: Container): CopyFit => {
+    const format = outputFormat(container, false);
+    if (!codec || !format.getSupportedVideoCodecs().includes(codec)) return 'picture';
+    // MP4 has no place for transparency.
+    if (transparent && container === 'mp4') return 'picture';
+    if ((rotation || flip) && !format.supportsVideoTransformationMetadata) return 'rotation';
+    if (sound && (!soundCodec || !format.getSupportedAudioCodecs().includes(soundCodec))) return 'sound';
+    return 'yes';
+  };
+  return { mp4: fit('mp4'), webm: fit('webm') };
+}
+
+/** Packets, timed as they fall in the result, and where they go. */
+type Lane = { packets: AsyncGenerator<EncodedPacket, void>; add(packet: EncodedPacket): Promise<void>; close(): void };
+
+/** Copies the compressed picture and sound as they are, so nothing is lost and no codecs are needed. */
+export const exportCopy: RunExport = async ({ clips, recipe, destination, signal, onProgress }) => {
+  const { container, removeSound } = recipe;
+  const { input, track } = clips[0]!;
+  const { parts, length } = await planCopy(track, recipe.parts);
+  const sound = removeSound ? null : await input.getPrimaryAudioTrack();
+
+  const format = outputFormat(container, destination.streaming);
+  const output = new Output({ format, target: destination.target });
+  await copyTags(input, output, format);
+  const lanes = [await videoLane(output, track, parts), ...(sound ? [await audioLane(output, sound, parts)] : [])];
+
+  try {
+    signal.throwIfAborted();
+    await output.start();
+    await run(lanes, signal, (time) => onProgress(Math.min(time / length, 1)));
+    await output.finalize();
+    return [];
+  } catch (error) {
+    await output.cancel().catch(() => {});
+    throw error;
+  }
+};
+
+/** Adds whichever comes first, so the file can be written out without holding much of it back. */
+async function run(lanes: Lane[], signal: AbortSignal, onTime: (time: number) => void) {
+  const waiting = new Map<Lane, EncodedPacket>();
+  const advance = async (lane: Lane) => {
+    const { value } = await lane.packets.next();
+    if (value) waiting.set(lane, value);
+    else {
+      waiting.delete(lane);
+      lane.close();
+    }
+  };
+  let latest = 0;
+  try {
+    for (const lane of lanes) await advance(lane);
+    while (waiting.size > 0) {
+      signal.throwIfAborted();
+      const [lane, packet] = [...waiting].reduce((a, b) => (b[1].timestamp < a[1].timestamp ? b : a));
+      await lane.add(packet);
+      latest = Math.max(latest, packet.timestamp);
+      onTime(latest);
+      await advance(lane);
+    }
+    signal.throwIfAborted();
+  } finally {
+    await Promise.allSettled(lanes.map(({ packets }) => packets.return()));
+  }
+}
+
+async function videoLane(output: Output, track: InputVideoTrack, parts: readonly Cut[]): Promise<Lane> {
+  const [codec, config, rotation, flip, canBeTransparent] = await Promise.all([
+    track.getCodec(),
+    track.getDecoderConfig(),
+    track.getRotation(),
+    track.getFlip(),
+    track.canBeTransparent(),
+  ]);
+  const source = new EncodedVideoPacketSource(codec!);
+  output.addVideoTrack(source, { rotation, flip, canBeTransparent });
+  return {
+    packets: videoPackets(new EncodedPacketSink(track), parts),
+    add: (packet) => source.add(packet, { decoderConfig: config ?? undefined }),
+    close: () => source.close(),
+  };
+}
+
+async function audioLane(output: Output, track: InputAudioTrack, parts: readonly Cut[]): Promise<Lane> {
+  const [codec, config] = await Promise.all([track.getCodec(), track.getDecoderConfig()]);
+  const source = new EncodedAudioPacketSource(codec!);
+  output.addAudioTrack(source);
+  return {
+    packets: audioPackets(new EncodedPacketSink(track), parts),
+    add: (packet) => source.add(packet, { decoderConfig: config ?? undefined }),
+    close: () => source.close(),
+  };
+}
+
+async function* videoPackets(sink: EncodedPacketSink, parts: readonly Cut[]): AsyncGenerator<EncodedPacket, void> {
+  let offset = 0;
+  for (const { start, end } of parts) {
+    const key = (await sink.getKeyPacket(start + SLIVER, { verifyKeyPackets: true }))!;
+    let late = 0;
+    for await (const packet of sink.packets(key, undefined, { verifyKeyPackets: true })) {
+      if (packet.timestamp >= end - SLIVER) {
+        if (++late >= LOOKAHEAD) break;
+        continue;
+      }
+      late = 0;
+      // Frames shown before the key frame need ones that aren't in the result.
+      if (packet.timestamp < key.timestamp) continue;
+      yield packet.clone({ timestamp: packet.timestamp - start + offset });
+    }
+    offset += end - start;
+  }
+}
+
+/** Sound comes in packets that can't be cut either, so each goes to the part that has its middle. */
+async function* audioPackets(sink: EncodedPacketSink, parts: readonly Cut[]): AsyncGenerator<EncodedPacket, void> {
+  let offset = 0;
+  for (const { start, end } of parts) {
+    const first = (await sink.getPacket(start)) ?? (await sink.getFirstPacket());
+    if (!first) return;
+    for await (const packet of sink.packets(first)) {
+      const middle = packet.timestamp + packet.duration / 2;
+      if (middle >= end) break;
+      if (middle >= start) yield packet.clone({ timestamp: Math.max(0, packet.timestamp - start + offset) });
+    }
+    offset += end - start;
+  }
+}
