@@ -18,3 +18,9 @@ it('notes which tracks it uses, counted among those of their kind', async () => 
   expect(await open('two-tracks.mkv')).toMatchObject({ width: 96, videoStream: 'V:1', audioStream: 'a:1' });
   expect(await open('bframes.mp4')).toMatchObject({ videoStream: 'V:0', audioStream: 'a:0' });
 });
+it('notes which files are fragmented', async () => {
+  expect(await open('fragmented.mp4')).toMatchObject({ fragmented: true });
+  // The box that tells comes at the end of this one, after all of the footage.
+  expect(await open('bframes.mp4')).toMatchObject({ fragmented: false });
+  expect(await open('bframes.mkv')).toMatchObject({ fragmented: false });
+});

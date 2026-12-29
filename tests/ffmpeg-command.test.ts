@@ -228,6 +228,16 @@ describe('copying', () => {
     expect(commandBlocker({ ...copied, inputs: [{ ...inputs[0]!, pictureStart: 0.3 }], parts })).toBeNull();
     expect(commandBlocker({ ...plain, inputs, parts })).toBeNull();
   });
+  it('can’t join parts of a fragmented file, unless it has no sound', () => {
+    const inputs = [{ ...plain.inputs[0]!, hasAudio: true, fragmented: true }];
+    const parts = [{ file: 0, start: 4, end: 5 }, { file: 0, start: 0, end: 1 }];
+    expect(commandBlocker({ ...copied, inputs, parts })).toContain('it is stored in fragments');
+    // FFmpeg still reads the sound, and can lose picture over it.
+    expect(commandBlocker({ ...copied, inputs, parts, removeSound: true })).toContain('it is stored in fragments');
+    expect(commandBlocker({ ...copied, inputs: [{ ...inputs[0]!, hasAudio: false }], parts })).toBeNull();
+    expect(commandBlocker({ ...copied, inputs, parts: parts.slice(1) })).toBeNull();
+    expect(commandBlocker({ ...plain, inputs, parts })).toBeNull();
+  });
   it('rounds starts up, as the key frame before would be used otherwise', () => {
     expect(command({ ...copied, parts: [{ file: 0, start: 4.0234, end: 6 }] })).toContain('-ss 4.024 -t 1.976 ');
     // Rounding errors aren't worth a millisecond.
