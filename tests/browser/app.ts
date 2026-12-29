@@ -101,11 +101,16 @@ export const expectVideos = (page: Page, count: number) =>
 /** Longer than the app waits before it changes the layout, unless a keyboard may be closing. */
 export const settle = (page: Page) => page.waitForTimeout(250);
 
-/** Returns what sends touches. A touchEnd lifts every finger; see liftLast for one. */
-export async function touchscreen(page: Page) {
+/**
+ * Returns what sends touches. A touchEnd lifts every finger; see liftLast for one. `clock` gives when a touch was made, in
+ * milliseconds since 1970, or undefined for when it is sent.
+ */
+export async function touchscreen(page: Page, clock?: () => number | undefined) {
   const session = await page.context().newCDPSession(page);
-  return (type: 'touchStart' | 'touchMove' | 'touchEnd', ...touchPoints: { x: number; y: number; id: number }[]) =>
-    session.send('Input.dispatchTouchEvent', { type, touchPoints });
+  return (type: 'touchStart' | 'touchMove' | 'touchEnd', ...touchPoints: { x: number; y: number; id: number }[]) => {
+    const time = clock?.();
+    return session.send('Input.dispatchTouchEvent', { type, touchPoints, ...(time === undefined ? {} : { timestamp: time / 1000 }) });
+  };
 }
 
 /** Tells the app that the finger that landed last is up, which the protocol can't do for one finger. Call the result to lift it. */
