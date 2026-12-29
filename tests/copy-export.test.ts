@@ -13,7 +13,24 @@ async function open(bytes: Uint8Array) {
   const input = new Input({ source: new BufferSource(bytes), formats: ALL_FORMATS });
   return { input, track: (await input.getPrimaryVideoTrack())! };
 }
-const clip = async (name: string) => open(new Uint8Array(await (await fetch(clips[`./clips/${name}`]!)).arrayBuffer()));
+/** Changes the bytes of a clip, to test what is rare in files. */
+type Patch = (bytes: Uint8Array) => void;
+async function clip(name: string, patch?: Patch) {
+  const bytes = new Uint8Array(await (await fetch(clips[`./clips/${name}`]!)).arrayBuffer());
+  patch?.(bytes);
+  return open(bytes);
+}
+
+/** Where the name of an MP4's first box of a kind is. */
+function findBox(bytes: Uint8Array, name: string) {
+  const at = bytes.findIndex((_, i) => [...name].every((letter, j) => bytes[i + j] === letter.charCodeAt(0)));
+  if (at < 0) throw new Error(`There is no ${name} box.`);
+  return at;
+}
+/** Mirrors the picture: the first number of its matrix, 44 bytes after the name, goes from 1 to -1. */
+const flipped: Patch = (bytes) => bytes.set([0xff, 0xff, 0, 0], findBox(bytes, 'tkhd') + 44);
+/** Without a list of key frames, every frame counts as one. */
+const allMarkedAsKeys: Patch = (bytes) => bytes.set(new TextEncoder().encode('free'), findBox(bytes, 'stss'));
 
 async function packetsOf(track: InputTrack) {
   const packets: EncodedPacket[] = [];
@@ -21,9 +38,9 @@ async function packetsOf(track: InputTrack) {
   return packets;
 }
 
-async function copy(name: string, parts: Cut[] | null, options: { container?: Container; removeSound?: boolean; signal?: AbortSignal } = {}) {
+async function copy(name: string, parts: Cut[] | null, options: { container?: Container; removeSound?: boolean; signal?: AbortSignal; patch?: Patch } = {}) {
   const { container = 'mp4', removeSound = false, signal = new AbortController().signal } = options;
-  const source = await clip(name);
+  const source = await clip(name, options.patch);
   const target = new BufferTarget();
   const progress: number[] = [];
   const warnings = await exportCopy({
@@ -232,6 +249,28 @@ describe('copying', () => {
     expect(rotation).not.toBe(0);
     expect(await result.track.getRotation()).toBe(rotation);
   });
+  it('keeps a flip that the file asks for', async () => {
+    const { source, result } = await copy('bframes.mp4', [part(1, 3)], { patch: flipped });
+    expect(await source.track.getFlip()).toBe(true);
+    expect(await result.track.getFlip()).toBe(true);
+  });
+  it('leaves out frames shown before a part’s key frame, which need ones that aren’t there', async () => {
+    const { source, video } = await copy('open-gop.mp4', [part(4, 5), part(2, 3)]);
+    const stored = (await packetsOf(source.track)).map(({ timestamp }) => timestamp);
+    expect(stored[stored.findIndex((time) => Math.abs(time - 2) < 0.001) + 1]).toBeLessThan(2 - FRAME / 2);
+    const { parts, length } = await planFor('open-gop.mp4', [part(4, 5), part(2, 3)]);
+    expect(parts.map(({ start }) => start)).toEqual([expect.closeTo(4, 5), expect.closeTo(2, 5)]);
+    const times = video.map(({ timestamp }) => timestamp).sort((a, b) => a - b);
+    expect(times).toHaveLength(Math.round(length / FRAME));
+    times.forEach((time, i) => expect(time).toBeCloseTo(i * FRAME, 2));
+  });
+  it('starts at a real key frame where a file marks others as key frames too', async () => {
+    const { source, video } = await copy('bframes.mp4', [part(3.5, 5)], { patch: allMarkedAsKeys });
+    expect((await packetsOf(source.track)).every(({ type }) => type === 'key')).toBe(true);
+    const { video: expected } = await copy('bframes.mp4', [part(3.5, 5)]);
+    const contents = (packets: EncodedPacket[]) => packets.map(({ timestamp, data }) => ({ timestamp, data }));
+    expect(contents(video)).toEqual(contents(expected));
+  });
   it('copies WebM', async () => {
     const { video, sound } = await copy('vp9.webm', [part(1, 3)], { container: 'webm' });
     expect(video[0]!.type).toBe('key');
@@ -274,6 +313,18 @@ describe('what fits', () => {
     const input = { getPrimaryAudioTrack: async () => ({ getCodec: async () => codec }) } as unknown as Input;
     const { track } = await clip('bframes.mp4');
     expect(await copyFits(input, track)).toMatchObject({ mp4: 'yes' });
+  });
+  it('keeps see-through video out of MP4, which would lose that', async () => {
+    const { input, track } = await clip('vp9.webm');
+    expect((await copyFits(input, track)).mp4).not.toBe('picture');
+    track.canBeTransparent = async () => true;
+    expect(await copyFits(input, track)).toEqual({ mp4: 'picture', webm: 'yes' });
+  });
+  it.each([['turned', 90, false], ['flipped', 0, true]] as const)('keeps %s video out of WebM, which can’t store that', async (_, rotation, flip) => {
+    const { input, track } = await clip('vp9.webm');
+    track.getRotation = async () => rotation;
+    track.getFlip = async () => flip;
+    expect(await copyFits(input, track)).toMatchObject({ webm: 'rotation' });
   });
   it('takes VP9 as WebM', async () => {
     const { input, track } = await clip('vp9.webm');
