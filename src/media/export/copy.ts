@@ -1,10 +1,10 @@
 import {
   EncodedAudioPacketSource,
+  EncodedPacket,
   EncodedPacketSink,
   EncodedVideoPacketSource,
   Output,
   PCM_AUDIO_CODECS,
-  type EncodedPacket,
   type Input,
   type InputAudioTrack,
   type InputTrack,
@@ -13,6 +13,7 @@ import {
 } from 'mediabunny';
 import type { Container, CopyFit } from '../../core/ffmpeg-command';
 import { totalLength, type Cut } from '../../core/parts';
+import { inBackground } from '../priority';
 import { ExportError, type RunExport } from './types';
 import { copyTags, outputFormat } from './webcodecs';
 
@@ -124,33 +125,112 @@ const FILE_OVERHEAD = 1000;
 /** How long to add up sizes before letting the page do something else, in milliseconds. */
 const TURN = 10;
 
+const METADATA: PacketRetrievalOptions = { metadataOnly: true };
+const NO_DATA = new Uint8Array(0);
+
+/** A packet without its data. Mediabunny's own keep the stretch of file around them in memory, even with only metadata. */
+const bare = ({ type, timestamp, duration, sequenceNumber, byteLength, sideData: { alphaByteLength } }: EncodedPacket) =>
+  new EncodedPacket(NO_DATA, type, timestamp, duration, sequenceNumber, byteLength, { alphaByteLength });
+
+/** Goes through packets without their data, and remembers them, so that no part of a file has to be read twice. */
+class RememberingSink extends EncodedPacketSink {
+  /** Packets that follow each other in the file. */
+  private runs: { packets: EncodedPacket[]; ended: boolean }[] = [];
+
+  override async *packets(first: EncodedPacket): AsyncGenerator<EncodedPacket, void> {
+    let run = this.runs.find(({ packets }) => indexOf(packets, first) >= 0);
+    if (!run) this.runs.push((run = { packets: [bare(first)], ended: false }));
+    const { packets } = run;
+    /** The last one that was read, as Mediabunny only goes on from its own. */
+    let read: EncodedPacket | null = null;
+    for (let i = indexOf(packets, first); ; i++) {
+      if (i === packets.length) {
+        if (run.ended) return;
+        const last = packets[i - 1]!;
+        if (read?.sequenceNumber !== last.sequenceNumber) read = await this.find(last, first);
+        const next: EncodedPacket | null = read && (await this.getNextPacket(read, METADATA));
+        read = next;
+        // One that was aborted may still have been reading the same.
+        if (i === packets.length) this.extend(run, next);
+        if (i === packets.length) return;
+      }
+      yield packets[i]!;
+    }
+  }
+
+  private extend(run: (typeof this.runs)[number], next: EncodedPacket | null) {
+    if (!next) {
+      run.ended = true;
+      return;
+    }
+    const following = this.runs.find(({ packets }) => packets[0]!.sequenceNumber === next.sequenceNumber);
+    if (!following) {
+      run.packets.push(bare(next));
+      return;
+    }
+    for (const packet of following.packets) run.packets.push(packet);
+    run.ended = following.ended;
+    this.runs.splice(this.runs.indexOf(following), 1);
+  }
+
+  /** Gets a packet from the file again, given one from before it. */
+  private async find({ timestamp, sequenceNumber }: EncodedPacket, before: EncodedPacket): Promise<EncodedPacket | null> {
+    let packet = await this.getPacket(timestamp, METADATA);
+    if (packet?.sequenceNumber === sequenceNumber) return packet;
+    // Several can have the same time.
+    packet = before;
+    while (packet && packet.sequenceNumber !== sequenceNumber) packet = await this.getNextPacket(packet, METADATA);
+    return packet;
+  }
+}
+
+/** Where a packet is among others in the order of the file, or -1. */
+function indexOf(packets: readonly EncodedPacket[], { sequenceNumber }: EncodedPacket) {
+  let low = 0;
+  let high = packets.length - 1;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (packets[middle]!.sequenceNumber < sequenceNumber) low = middle + 1;
+    else high = middle;
+  }
+  return packets[low]!.sequenceNumber === sequenceNumber ? low : -1;
+}
+
+const remembering = new WeakMap<InputTrack, RememberingSink>();
+function rememberingSink(track: InputTrack) {
+  const sink = remembering.get(track) ?? new RememberingSink(track);
+  remembering.set(track, sink);
+  return sink;
+}
+
 /**
  * About how large a copy will be, in bytes, given the parts it was planned to hold. MP4s list the sizes of their packets,
- * but MKV and WebM files have to be read through.
+ * but MKV and WebM files have to be read through. That waits for exports, which read the same file.
  */
-export async function copySize(
+export function copySize(
   track: InputVideoTrack,
   sound: InputAudioTrack | null,
   parts: readonly Cut[],
   signal: AbortSignal,
 ): Promise<number> {
-  const options = { metadataOnly: true };
-  const lanes = [
-    videoPackets(new EncodedPacketSink(track), parts, options),
-    ...(sound ? [audioPackets(new EncodedPacketSink(sound), parts, options)] : []),
-  ];
-  let bytes = FILE_OVERHEAD;
-  let since = performance.now();
-  for (const packets of lanes) {
-    for await (const { byteLength, sideData } of packets) {
-      signal.throwIfAborted();
+  return inBackground(async (signal) => {
+    let bytes = FILE_OVERHEAD;
+    let since = performance.now();
+    const add = async ({ byteLength, sideData }: EncodedPacket) => {
       bytes += byteLength + (sideData.alphaByteLength ?? 0) + PACKET_OVERHEAD;
-      if (performance.now() - since < TURN) continue;
+      if (performance.now() - since < TURN) return;
       await new Promise((resolve) => setTimeout(resolve));
       since = performance.now();
-    }
-  }
-  return bytes;
+    };
+    const lane = (packets: Lane['packets']): Lane => ({ packets, add, close() {} });
+    const lanes = [
+      lane(videoPackets(rememberingSink(track), parts, METADATA)),
+      ...(sound ? [lane(audioPackets(rememberingSink(sound), parts, METADATA))] : []),
+    ];
+    // Picture and sound lie side by side in the file, so going through both together reads it once.
+    await run(lanes, signal, () => {});
+    return bytes;
+  }, signal);
 }
 
 /** What Mediabunny can put in an MP4, but hardly any player expects there. FFmpeg refuses some of it too. */
