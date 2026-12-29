@@ -1,9 +1,10 @@
-import { ALL_FORMATS, BufferSource, BufferTarget, EncodedPacketSink, Input, type EncodedPacket, type InputTrack, type InputVideoTrack } from 'mediabunny';
+import { ALL_FORMATS, BufferSource, BufferTarget, CustomSource, EncodedAudioPacketSource, EncodedPacketSink, EncodedVideoPacketSource, Input, MkvOutputFormat, Output, type EncodedPacket, type InputTrack, type InputVideoTrack } from 'mediabunny';
 import { describe, expect, it } from 'vitest';
 import type { Container, Recipe } from '../src/core/ffmpeg-command';
 import type { Cut } from '../src/core/parts';
 import type { Clip } from '../src/media/clip';
 import { commandParts, copyFits, copySize, exportCopy, planCopy } from '../src/media/export/copy';
+import { urgently } from '../src/media/priority';
 
 const FRAME = 1 / 25;
 
@@ -160,6 +161,103 @@ describe('the size of a copy', () => {
   it('stops being added up when aborted', async () => {
     const { track } = await clip('bframes.mp4');
     await expect(copySize(track, null, [part(0, 6)], AbortSignal.abort())).rejects.toThrow();
+  });
+
+  /** An MKV larger than what Mediabunny keeps in memory: vorbis.webm, with its frames padded to 20 MB in all. */
+  async function largeFile() {
+    const { input, track } = await clip('vorbis.webm');
+    const sound = (await input.getPrimaryAudioTrack())!;
+    const target = new BufferTarget();
+    const output = new Output({ format: new MkvOutputFormat(), target });
+    const video = new EncodedVideoPacketSource((await track.getCodec())!);
+    const audio = new EncodedAudioPacketSource((await sound.getCodec())!);
+    output.addVideoTrack(video);
+    output.addAudioTrack(audio);
+    await output.start();
+    const frames = await packetsOf(track);
+    const addFrames = async () => {
+      const decoderConfig = (await track.getDecoderConfig())!;
+      for (const frame of frames) {
+        const data = new Uint8Array(20e6 / frames.length);
+        data.set(frame.data);
+        await video.add(frame.clone({ data }), { decoderConfig });
+      }
+      video.close();
+    };
+    const addSound = async () => {
+      const decoderConfig = (await sound.getDecoderConfig())!;
+      for (const packet of await packetsOf(sound)) await audio.add(packet, { decoderConfig });
+      audio.close();
+    };
+    await Promise.all([addFrames(), addSound()]);
+    await output.finalize();
+    return new Uint8Array(target.buffer!);
+  }
+  const large = largeFile();
+
+  /** Opens a file and counts the bytes that are read from it. */
+  async function counted(bytes: Uint8Array) {
+    const read = (start: number, end: number) => bytes.slice(start, end);
+    const input = new Input({ source: new CustomSource({ getSize: () => bytes.length, read }), formats: ALL_FORMATS });
+    const track = (await input.getPrimaryVideoTrack())!;
+    const sound = (await input.getPrimaryAudioTrack())!;
+    const count = { bytes: 0, total: bytes.length, onHalf() {} };
+    input.source.onread = (start, end) => {
+      count.bytes += end - start;
+      if (count.bytes > count.total / 2) count.onHalf();
+    };
+    const size = (parts: Cut[], signal = never) => copySize(track, sound, parts, signal);
+    return { count, size };
+  }
+  /** What a file that hasn't been read yet gives. */
+  const afresh = async (bytes: Uint8Array, parts: Cut[]) => (await counted(bytes)).size(parts);
+
+  it('takes reading an MKV once, for the picture and the sound together', async () => {
+    const { count, size } = await counted(await large);
+    await size([part(0, 4)]);
+    expect(count.bytes).toBeGreaterThan(count.total * 0.8);
+    expect(count.bytes).toBeLessThan(count.total * 1.1);
+  });
+  it('takes reading little more of an MKV after a trim', async () => {
+    const { count, size } = await counted(await large);
+    await size([part(0, 4)]);
+    count.bytes = 0;
+    expect(await size([part(0, 2.9)])).toBe(await afresh(await large, [part(0, 2.9)]));
+    // Finding where the part starts takes its first cluster, which is large in this file.
+    expect(count.bytes).toBeLessThan(count.total * 0.5);
+  });
+  it.each(['vorbis.webm', 'bframes.mkv', 'bframes.mp4', 'two-pictures.m2t'])('is the same for %s whatever was read before', async (name) => {
+    const bytes = new Uint8Array(await (await fetch(clips[`./clips/${name}`]!)).arrayBuffer());
+    const { size } = await counted(bytes);
+    for (const parts of [[part(1, 1.5)], [part(0, 0.7)], [part(0.5, 2.3)], [part(2.5, 3), part(0.2, 1)], [part(0, 6)], [part(1.2, 2)]]) {
+      expect(await size(parts)).toBe(await afresh(bytes, parts));
+    }
+  });
+  it('goes on from where it was aborted', async () => {
+    const parts = [part(0, 4)];
+    const { count, size } = await counted(await large);
+    const stop = new AbortController();
+    const half = new Promise<void>((resolve) => (count.onHalf = resolve));
+    const first = size(parts, stop.signal);
+    first.catch(() => {});
+    await half;
+    stop.abort();
+    // Not waiting for the first to end, as the app doesn't either.
+    const second = size(parts);
+    await expect(first).rejects.toThrow();
+    expect(await second).toBe(await afresh(await large, parts));
+    expect(count.bytes).toBeLessThan(count.total * 1.4);
+  });
+  it('waits for an export to end, which reads the same file', async () => {
+    const { count, size } = await counted(await large);
+    let finish = () => {};
+    const exporting = urgently(() => new Promise<void>((resolve) => (finish = resolve)));
+    const result = size([part(0, 4)]);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(count.bytes).toBe(0);
+    finish();
+    await exporting;
+    expect(await result).toBeGreaterThan(0);
   });
 });
 
