@@ -36,6 +36,20 @@ export type RecipeInput = Size & {
   copies?: Partial<Record<Container, CopyFit>>;
 };
 
+/**
+ * For a part that starts or ends while the picture stands still, with no new frame for a while, as in recordings of a
+ * screen. FFmpeg would drop the frame that is showing, as that began earlier. See gaps.ts.
+ */
+export type Fill = {
+  /** When the frame that is showing at the start of the part began, in seconds. */
+  from: number;
+  /** How often to repeat frames, which keeps all of the movement. */
+  frameRate: number;
+};
+
+/** A part to export. `fill` is only for FFmpeg. */
+export type RecipePart = Cut & { fill?: Fill };
+
 /** Everything FFmpeg needs to know to repeat an edit. */
 export type Recipe = {
   /** The frame every edit applies to. Files of another size are fitted inside it. */
@@ -46,7 +60,7 @@ export type Recipe = {
   crop: Rect;
   output: Size;
   /** What to keep, joined in order. null when that is the whole of a single file. */
-  parts: readonly Cut[] | null;
+  parts: readonly RecipePart[] | null;
   frameRate: number | null;
   container: Container;
   quality: Quality;
@@ -130,15 +144,21 @@ function fitFilters(input: RecipeInput, frame: Size): string[] {
   ];
 }
 
+/** The frame rate that was chosen, or `rate` within what the format can take. */
+const rateFor = ({ frameRate, container }: Recipe, rate: number) =>
+  container === 'webp' ? Math.min(frameRate ?? rate, MAX_WEBP_RATE) : (frameRate ?? rate);
+
 /** Same order as everywhere else in the app: rotate, mirror, crop, resize. FFmpeg applies rotation metadata itself. */
 export function videoFilters(job: Job): string[] {
-  const { source, inputs, orientation, crop, output, frameRate, container } = job;
+  const { source, inputs, parts, orientation, crop, output, frameRate, container } = job;
   const filters: string[] = [];
   // Joining files with different rates leaves FFmpeg without one, and it would guess.
-  const highest = Math.max(...inputs.map((input) => input.frameRate));
-  let rate = frameRate ?? (inputs.length > 1 ? highest : null);
-  if (container === 'webp' && (rate ?? highest) > MAX_WEBP_RATE) rate = MAX_WEBP_RATE;
-  if (rate !== null) filters.push(`fps=${number(rate)}`);
+  const highest = Math.max(...inputs.map((input) => input.frameRate), ...(parts ?? []).map(({ fill }) => fill?.frameRate ?? 0));
+  const rate = rateFor(job, highest);
+  const changesRate = frameRate !== null || inputs.length > 1 || rate < highest;
+  // Filling a single part has already done it.
+  const filled = parts?.length === 1 && parts[0]!.fill;
+  if (changesRate && !filled) filters.push(`fps=${number(rate)}`);
   // Several files have to match before they can be joined, so that's done by then.
   if (inputs.length === 1) filters.push(...fitFilters(inputs[0]!, source));
 
@@ -176,21 +196,36 @@ function concat(recipe: Job, pads: string[], hasAudio: boolean): string[] {
   ];
 }
 
+/** When the first frame that a part needs begins. */
+const firstFrame = ({ start, fill }: RecipePart) => fill?.from ?? start;
+
+/** Cuts a part's picture or sound out of an input that was opened at `origin`. Its times then count from its start. */
+function cutFilters(recipe: Recipe, { start, end, fill }: RecipePart, origin: number, kind: 'v' | 'a'): string[] {
+  const from = number(start - origin);
+  // Subtracting the cut time, not the first timestamp, keeps sound and picture in step.
+  if (kind === 'a') return [`atrim=${from}:${number(end - origin)}`, `asetpts=PTS-${from}/TB`];
+  if (!fill) return [`trim=${from}:${number(end - origin)}`, `setpts=PTS-${from}/TB`];
+  return [
+    ...(from === '0' ? [] : [`setpts=PTS-${from}/TB`]),
+    // Repeats the frame that is showing up to the start and beyond, so that only then it can be cut there.
+    `fps=${number(rateFor(recipe, fill.frameRate))}`,
+    // The file may have been read no further than the last frame.
+    'tpad=stop=-1:stop_mode=clone',
+    `trim=0:${number(end - start)}`,
+  ];
+}
+
 /** Cuts the parts out of one input and joins them. Times count from the start of the first part. */
-function splitGraph(recipe: Job, parts: readonly Cut[]): string {
+function splitGraph(recipe: Job, parts: readonly RecipePart[]): string {
   const input = recipe.inputs[0]!;
   const { hasAudio } = input;
-  const origin = originOf(input, parts[0]!.start);
+  const origin = originOf(input, firstFrame(parts[0]!));
   const cut = (kind: 'v' | 'a') => {
     const prefix = kind === 'a' ? 'a' : '';
     const copies = parts.map((_, i) => `[${kind}in${i}]`).join('');
     return [
       `[${kind === 'a' ? soundOf(input) : pictureOf(input)}]${prefix}split=${parts.length}${copies}`,
-      ...parts.map(({ start, end }, i) => {
-        const from = number(start - origin);
-        // Subtracting the cut time, not the first timestamp, keeps sound and picture in step.
-        return `[${kind}in${i}]${prefix}trim=${from}:${number(end - origin)},${prefix}setpts=PTS-${from}/TB[${kind}${i}]`;
-      }),
+      ...parts.map((part, i) => `[${kind}in${i}]${cutFilters(recipe, part, origin, kind).join(',')}[${kind}${i}]`),
     ];
   };
   const pads = parts.map((_, i) => `[v${i}]${hasAudio ? `[a${i}]` : ''}`);
@@ -198,21 +233,19 @@ function splitGraph(recipe: Job, parts: readonly Cut[]): string {
 }
 
 /** Joins parts that are each an input of their own, already cut to length. */
-function inputsGraph(recipe: Job, parts: readonly Cut[]): string {
+function inputsGraph(recipe: Job, parts: readonly RecipePart[]): string {
   const { inputs, source } = recipe;
   const hasAudio = inputs.some((input) => input.hasAudio);
   const prepared: string[] = [];
-  const pads = parts.map(({ file, start, end }, i) => {
+  const pads = parts.map((part, i) => {
+    const { file, start, end, fill } = part;
     const input = inputs[file]!;
     let picture = `[${pictureOf(input, i)}]`;
     let sound = `[${soundOf(input, i)}]`;
     // Those couldn't be cut on opening.
-    const origin = originOf(input, start);
-    const cut = (prefix: string) =>
-      origin !== start
-        ? [`${prefix}trim=${number(start - origin)}:${number(end - origin)}`, `${prefix}setpts=PTS-${number(start - origin)}/TB`]
-        : [];
-    const filters = [...cut(''), ...(inputs.length > 1 ? [...fitFilters(input, source), 'setsar=1'] : [])];
+    const origin = originOf(input, firstFrame(part));
+    const cut = (kind: 'v' | 'a') => (origin !== start || (fill && kind === 'v') ? cutFilters(recipe, part, origin, kind) : []);
+    const filters = [...cut('v'), ...(inputs.length > 1 ? [...fitFilters(input, source), 'setsar=1'] : [])];
     if (filters.length) {
       prepared.push(`${picture}${filters.join(',')}[v${i}]`);
       picture = `[v${i}]`;
@@ -273,6 +306,10 @@ const open = (input: RecipeInput, name: string, { start, end }: Trim) => [
   ...['-t', number(end - originOf(input, start)), '-i', name],
 ];
 
+/** The same for a part. */
+const openAtFrame = (input: RecipeInput, name: string, part: RecipePart) =>
+  open(input, name, { start: firstFrame(part), end: part.end });
+
 /** Opens a file for a single part of it, or for all of it. */
 function openPart(input: RecipeInput, name: string, part: Trim | undefined): string[] {
   if (!part) return ['-i', name];
@@ -316,23 +353,27 @@ function inputArgs(recipe: Job, names: string[], effort: Effort): string[] {
   if (!parts || parts.length === 1) {
     const cut = parts?.[0];
     const file = cut?.file ?? 0;
-    const filters = videoFilters(recipe);
+    const input = inputs[file]!;
+    const origin = cut?.fill && originOf(input, firstFrame(cut));
+    const filters = [...(origin === undefined ? [] : cutFilters(recipe, cut!, origin, 'v')), ...videoFilters(recipe)];
+    const cutsSound = origin !== undefined && origin !== cut!.start && input.hasAudio;
     return [
-      ...openPart(inputs[file]!, names[file]!, cut),
-      ...mapTracks(recipe, inputs[file]!),
+      ...(origin === undefined ? openPart(input, names[file]!, cut) : openAtFrame(input, names[file]!, cut!)),
+      ...mapTracks(recipe, input),
       ...(filters.length ? ['-vf', filters.join(',')] : []),
+      ...(cutsSound ? ['-af', cutFilters(recipe, cut!, origin, 'a').join(',')] : []),
     ];
   }
   const joined = (graph: string, hasAudio: boolean) => ['-filter_complex', graph, '-map', '[v]', ...(hasAudio ? ['-map', '[a]'] : [])];
   const hasAudio = inputs.some((input) => input.hasAudio);
   if (!opensEachPart(recipe)) {
-    return [...open(inputs[0]!, names[0]!, { start: parts[0]!.start, end: parts.at(-1)!.end }), ...joined(splitGraph(recipe, parts), hasAudio)];
+    return [...openAtFrame(inputs[0]!, names[0]!, { ...parts[0]!, end: parts.at(-1)!.end }), ...joined(splitGraph(recipe, parts), hasAudio)];
   }
   // WebAssembly has a fixed number of threads, which decoders for every part would soon use up.
   const thrifty = effort === 'fast';
-  const opened = parts.flatMap(({ file, start, end }) => [
+  const opened = parts.flatMap((part) => [
     ...(thrifty ? ['-threads', '1'] : []),
-    ...open(inputs[file]!, names[file]!, { start, end }),
+    ...openAtFrame(inputs[part.file]!, names[part.file]!, part),
   ]);
   return [...opened, ...(thrifty ? ['-filter_complex_threads', '1'] : []), ...joined(inputsGraph(recipe, parts), hasAudio)];
 }

@@ -123,6 +123,44 @@ describe('command', () => {
     expect(command([[1.5, 4.4]], { copy: true })).toContain('ffmpeg -i a.ts -t 3 -map');
     expect(commandBlocker({ ...plain, inputs, copy: true, parts: [{ file: 0, start: 5, end: 6 }, { file: 0, start: 2, end: 3 }] })).toContain('can’t join parts');
   });
+  describe('where the picture stands still', () => {
+    const fill = { from: 0.96, frameRate: 25 };
+    const still = { file: 0, start: 2, end: 3.5, fill };
+    const command = (parts: Recipe['parts'], change: Partial<Recipe> = {}) =>
+      ffmpegCommand({ ...plain, parts, ...change }, ['a.mov', 'c.mov'], 'b.mp4', 'posix');
+    const repeat = 'fps=25,tpad=stop=-1:stop_mode=clone';
+
+    it('opens a part at the frame that is showing, and repeats that', () => {
+      expect(command([still])).toContain(
+        `ffmpeg -ss 0.96 -t 2.54 -i a.mov -map 0:V:0 -map '0:a:0?' -vf 'setpts=PTS-1.04/TB,${repeat},trim=0:1.5' -af atrim=1.04:2.54,asetpts=PTS-1.04/TB -c:v`.replace(
+          'atrim=1.04:2.54,asetpts=PTS-1.04/TB',
+          "'atrim=1.04:2.54,asetpts=PTS-1.04/TB'",
+        ),
+      );
+      expect(command([still], { removeSound: true })).not.toContain('atrim');
+      // The start needs no cutting here, only the end needs filling.
+      const ending = command([{ file: 0, start: 4.2, end: 6, fill: { from: 4.2, frameRate: 25 } }]);
+      expect(ending).toContain(`-ss 4.2 -t 1.8 -i a.mov -map 0:V:0 -map '0:a:0?' -vf '${repeat},trim=0:1.8' -c:v`);
+    });
+    it('changes the frame rate only once', () => {
+      expect(command([still], { frameRate: 15 })).toContain("PTS-1.04/TB,fps=15,tpad=stop=-1:stop_mode=clone,trim=0:1.5' -af");
+      const webp = command([{ ...still, fill: { ...fill, frameRate: 100 } }], { container: 'webp' });
+      expect(webp).toContain("PTS-1.04/TB,fps=60,tpad=stop=-1:stop_mode=clone,trim=0:1.5' -c:v");
+    });
+    it('does the same for parts that are joined', () => {
+      const moving = { file: 0, start: 4.2, end: 4.6 };
+      expect(command([still, moving])).toMatch(
+        /-ss 0\.96 -t 3\.64 -i a\.mov .*\[vin0\]setpts=PTS-1\.04\/TB,fps=25,tpad=stop=-1:stop_mode=clone,trim=0:1\.5\[v0\];\[vin1\]trim=3\.24:3\.64,.*\[ain0\]atrim=1\.04:2\.54,/,
+      );
+      expect(command([moving, still])).toMatch(
+        /-ss 4\.2 -t 0\.4 -i a\.mov -ss 0\.96 -t 2\.54 -i a\.mov .*'\[1:V:0\]setpts=PTS-1\.04\/TB,fps=25,tpad=stop=-1:stop_mode=clone,trim=0:1\.5\[v1\];\[1:a:0\]atrim=1\.04:2\.54,/,
+      );
+    });
+    it('doesn’t lower the rate again when joining files', () => {
+      const inputs = [{ ...plain.inputs[0]!, frameRate: 8 }, { ...plain.inputs[0]!, frameRate: 10 }];
+      expect(command([still, { file: 1, start: 0, end: 1 }], { inputs })).toContain('[joined]fps=25[v]');
+    });
+  });
   it('goes easy on threads when many inputs are open in WebAssembly', () => {
     const parts = [{ file: 0, start: 5, end: 7 }, { file: 0, start: 1, end: 2 }];
     const args = ffmpegArgs({ ...plain, parts }, ['in'], 'out', 'fast');

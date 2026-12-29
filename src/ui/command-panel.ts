@@ -1,12 +1,16 @@
-import { commandBlocker, ffmpegCommand, type Shell } from '../core/ffmpeg-command';
+import { commandBlocker, ffmpegCommand, type Recipe, type Shell } from '../core/ffmpeg-command';
 import { exportName } from '../media/destination';
 import type { Clip } from '../media/clip';
 import type { Editor, SourceInfo } from '../state/editor';
 import { commandParts, type CopyPlan } from '../media/export/copy';
+import { fillGaps } from '../media/export/gaps';
 import type { OnCopyPlan } from './copy-plan';
 import { byId } from './dom';
 
 const shell: Shell = /Windows/.test(navigator.userAgent) ? 'windows' : 'posix';
+
+/** Long enough to skip most of the steps of a drag, in milliseconds. */
+const PAUSE = 150;
 
 /** Shows the current edit as a command for the user's own FFmpeg. */
 export function mountCommand(clips: ReadonlyMap<SourceInfo, Clip>, editor: Editor, onCopyPlan: OnCopyPlan, signal: AbortSignal) {
@@ -19,14 +23,39 @@ export function mountCommand(clips: ReadonlyMap<SourceInfo, Clip>, editor: Edito
   let plan: CopyPlan | null = null;
   let problem: string | null = null;
 
+  /** The parts, with what FFmpeg has to know about where the picture stands still. undefined while that is looked up. */
+  let filled: Recipe['parts'] | undefined;
+  /** What `filled` is for, or is being looked up for. */
+  let wanted: { files: readonly SourceInfo[]; parts: string } | null = null;
+  let lookup = 0;
+  signal.addEventListener('abort', () => clearTimeout(lookup));
+
+  const fill = (recipe: Recipe, files: readonly SourceInfo[]) => {
+    const parts = JSON.stringify(recipe.parts);
+    if (wanted?.files === files && wanted.parts === parts) return;
+    const current = { files, parts };
+    wanted = current;
+    clearTimeout(lookup);
+    // The whole of a single file has no cuts.
+    filled = recipe.parts ? undefined : null;
+    if (!recipe.parts) return;
+    lookup = setTimeout(async () => {
+      const found = await fillGaps(files.map((file) => clips.get(file)!.track), recipe);
+      if (signal.aborted || wanted !== current) return;
+      filled = found.parts;
+      show();
+    }, PAUSE);
+  };
+
   const show = () => {
     const { recipe } = editor;
     const { files, container, copy } = editor.state;
     const names = files.map((file) => clips.get(file)!.file.name);
-    const parts = commandParts(recipe.parts, plan);
+    if (!copy) fill(recipe, files);
+    const parts = copy ? commandParts(recipe.parts, plan) : (filled ?? null);
     const blocker = problem ?? (plan && commandBlocker({ ...recipe, parts }));
-    // Until the key frames to start at are known, there is no command to give.
-    button.disabled = blocker !== null || (copy && !plan);
+    // Until the frames to start at are known, there is no command to give.
+    button.disabled = blocker !== null || (copy ? !plan : filled === undefined);
     field.value = button.disabled ? '' : ffmpegCommand({ ...recipe, parts }, names, exportName(names[0]!, container), shell);
     const joins = copy && (parts?.length ?? 1) > 1 ? ' Joins may stutter for a frame.' : '';
     const copies = `Copies the video without compressing it again, like Export. Run it in the folder that holds the video.${joins}`;

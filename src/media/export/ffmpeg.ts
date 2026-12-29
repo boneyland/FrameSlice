@@ -7,6 +7,7 @@ import { ffmpegArgs } from '../../core/ffmpeg-command';
 import { loadingLabel } from '../../core/labels';
 import { totalLength } from '../../core/parts';
 import { download } from './download';
+import { fillGaps } from './gaps';
 import { threadCount } from './threads';
 import { ExportError, type RunExport } from './types';
 
@@ -52,8 +53,10 @@ export const exportWithFfmpeg: RunExport = async ({ clips, recipe, destination, 
   try {
     signal.throwIfAborted();
     const inputs = await mountInputs(ffmpeg, clips.map(({ file }) => file));
+    const filled = await fillGaps(clips.map(({ track }) => track), recipe);
+    signal.throwIfAborted();
     const output = `/out.${recipe.container}`;
-    const code = await ffmpeg.exec(ffmpegArgs(recipe, inputs, output, 'fast'));
+    const code = await ffmpeg.exec(ffmpegArgs(filled, inputs, output, 'fast'));
     if (code !== 0) throw new ExportError(explain(log));
 
     const file = await ffmpeg.open(output, 'r');
