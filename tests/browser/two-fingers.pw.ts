@@ -94,17 +94,26 @@ test('a second finger leaves a trim drag that is well under way alone', async ({
   await expect(field).toHaveValue(start);
 });
 
-/** Swipes 60 pixels at about 0.5 pixels a millisecond, and lifts both fingers at once. */
+/**
+ * Swipes 60 pixels at 0.5 pixels a millisecond, and lifts both fingers at once. The touches say when they were made, as
+ * the app would take them for resting fingers if a slow computer sent the last one late.
+ */
 async function fling(page: Page) {
-  const send = await touchscreen(page);
+  let time: number | undefined;
+  const send = await touchscreen(page, () => time);
   const { left, width, y } = await zoomed(page);
   const fingers = (by: number) => [0.5, 0.7].map((share, id) => ({ x: left + width * share + by, y, id }));
+  time = Date.now();
   await send('touchStart', ...fingers(0));
   for (let by = 10; by <= 60; by += 10) {
+    time += 20;
     await send('touchMove', ...fingers(-by));
     await page.waitForTimeout(20);
   }
+  time += 20;
   await send('touchEnd');
+  // Later touches are made as they're sent.
+  time = undefined;
   return { send, fingers };
 }
 const still = async (page: Page) => {
