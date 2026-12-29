@@ -38,7 +38,7 @@ const LOOKAHEAD = 32;
 /** Less than this into a frame is a rounding error. */
 const SLIVER = 0.0005;
 /** Ends aren't put off for frames that last this long, in seconds. */
-const LONG_FRAME = 0.1;
+export const LONG_FRAME = 0.1;
 /** For the last frame of a file that doesn't say how long that is. */
 const SOME_FRAME = 1 / 30;
 
@@ -102,7 +102,7 @@ export const commandParts = (parts: readonly Cut[] | null, plan: CopyPlan | null
   plan && (parts || plan.parts[0]!.start < 0) ? plan.parts : parts;
 
 /** When the last frame has been shown. */
-async function endOfPicture(sink: EncodedPacketSink): Promise<number> {
+export async function endOfPicture(sink: EncodedPacketSink): Promise<number> {
   const last = await sink.getPacket(Infinity, METADATA);
   return last ? last.timestamp + (last.duration || SOME_FRAME) : 0;
 }

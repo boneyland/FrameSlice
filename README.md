@@ -199,6 +199,7 @@ These are by design or can't be helped. Known bugs are in the [backlog](docs/bac
 - In Firefox, **Very low**, **Low** and **Medium** picture quality often give files of nearly the same size, above all as WebM, as Firefox [limits how much it compresses](https://bugzilla.mozilla.org/show_bug.cgi?id=2096912). Chromium does the same for MP4 with **Very low** and **Low**. Very simple videos can come out alike at higher levels too, as they can't get any better. Choose a smaller size or frame rate for a smaller file.
 - HDR videos are exported with FFmpeg in Firefox, which is slower, as Firefox's own codecs wash out their colours.
 - When files have different frame rates and none is chosen, the FFmpeg versions use the highest, while WebCodecs keeps each file's own.
+- Where the picture stands still at the start or end of a part, as in screen recordings that only store changes, the FFmpeg versions repeat frames at a steady rate in that part, while WebCodecs keeps the times of the original ones.
 - The FFmpeg fallback uses one thread when it has to open more than 12 parts separately, as it does for several files or a changed order.
 - The FFmpeg fallback holds the finished file in memory, and is best for short clips, above all on phones.
 - Every quality but **Original** encodes the video again, so trims are exact but there is a small quality loss.
