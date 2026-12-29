@@ -28,6 +28,8 @@ export type RecipeInput = Size & {
   pictureStart?: number;
   /** Whether the format doesn't say where the key frames are, as MPEG-TS doesn't. FFmpeg then doesn't start at one. */
   lacksIndex?: boolean;
+  /** Whether it is an MP4 or MOV file stored in fragments, each with its own index. */
+  fragmented?: boolean;
   /** As Mediabunny calls it. */
   codec?: string | null;
   /** Formats left out can't hold the picture. */
@@ -358,6 +360,9 @@ export function commandBlocker({ copy, inputs, parts }: Recipe): string | null {
   // FFmpeg's lists don't cut such files where they're told to, so footage would play twice.
   if ((input.pictureStart ?? 0) < -0.0005) return blocked('it was trimmed that way before');
   if (input.lacksIndex) return blocked('its format doesn’t say where the key frames are');
+  // A list leaves a part at the first packet past its end. That can come long before the rest of the part, as a fragment
+  // holds all of its picture and then all of its sound, or the other way around. Not using the sound doesn't help.
+  if (input.fragmented && input.hasAudio) return blocked('it is stored in fragments, and sound or picture would go missing');
   // Lists always seek, which loses that sound. A moment of it isn't worth going without a command.
   if (parts.some(({ start }) => startsBeforePicture(input, start, COPY_MARGIN))) return blocked('its picture starts later than its sound');
   return null;

@@ -1,6 +1,7 @@
-import { ALL_FORMATS, BlobSource, Input, MPEG_TS, type InputFormat, type InputTrack, type InputVideoTrack } from 'mediabunny';
+import { ALL_FORMATS, BlobSource, Input, MP4, MPEG_TS, QTFF, type InputFormat, type InputTrack, type InputVideoTrack } from 'mediabunny';
 import type { SourceInfo } from '../state/editor';
 import { copyFits } from './export/copy';
+import { isFragmented } from './fragmented';
 
 export class ClipError extends Error {}
 
@@ -68,6 +69,7 @@ export async function openClip(file: File): Promise<Clip> {
         startTime,
         pictureStart,
         lacksIndex: format === MPEG_TS,
+        fragmented: (format === MP4 || format === QTFF) && (await isFragmented(file)),
         codec,
       },
       decodable,
