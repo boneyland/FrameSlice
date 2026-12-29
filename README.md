@@ -2,7 +2,7 @@
 
 Crop, trim, cut out, reorder and join parts of one or more videos, and rotate, flip, resize and change the frame rate, in the browser. Nothing is uploaded.
 
-![The editor, with a square crop box on the picture, four parts on the track and the export settings beside it](docs/superpowers/specs/2026-12-24-appearance/after-1280.jpg)
+![The editor, with a square crop box on the picture, four parts on the track and the export settings beside it](docs/editor.jpg)
 
 ## Run it
 
@@ -172,7 +172,7 @@ src/styles/         One stylesheet per part of the screen
 tests/              Unit tests, mostly for core and state
 tests/browser/      Tests of the interface in a browser
 scripts/encoding/   Measures the size and quality of exports
-docs/               Backlog, designs, plans and how exports are encoded
+docs/               Backlog and how exports are encoded
 ```
 
 In WebCodecs, the picture quality setting maps to a bitrate, which also depends on the codec and the exported resolution (total number of pixels). For WebM in Chromium, it maps to a quantizer, which rises while a video runs over that bitrate. In FFmpeg, it maps to a CRF. The same setting gives similar, not identical, results in each. It doesn't affect sound.

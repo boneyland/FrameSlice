@@ -25,4 +25,4 @@ Remove an entry when it's done. "Seen" means that somebody watched it happen. "R
 
 - Safari, on any device. That includes pinch zoom on an iPad, which mustn't change the layout.
 - Exporting on a phone over HTTPS, where Chrome should use its own codecs rather than FFmpeg.
-- What people who haven't seen the app make of the white Export button, the unfilled buttons and the tabs. See "Least certain" in the [design](superpowers/specs/2026-12-24-appearance-design.md).
+- What people who haven't seen the app make of the white Export button, the unfilled buttons and the tabs.
