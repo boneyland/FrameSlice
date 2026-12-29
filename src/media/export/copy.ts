@@ -50,11 +50,17 @@ export async function planCopy(track: InputVideoTrack, sound: InputAudioTrack | 
   const sink = new EncodedPacketSink(track);
   const tracks = [track, ...(sound ? [sound] : [])];
   const from = Math.min(...(await Promise.all(tracks.map((each) => each.getFirstTimestamp()))));
-  const to = Math.max(...(await Promise.all(tracks.map((each) => each.computeDuration()))));
-  // Whatever comes before zero isn't meant to be shown.
-  const wanted = (cuts ?? [{ file: 0, start: Math.max(0, from), end: Infinity }]).map((cut) => ({ ...cut, end: Math.min(cut.end, to) }));
+  const to = Math.max(await endOfPicture(sink), (await sound?.computeDuration()) ?? 0);
   const first = await sink.getFirstKeyPacket({ verifyKeyPackets: true });
   if (!first) throw new ExportError('This video can’t be copied as it is. Choose another quality.');
+  // Whatever comes before zero isn't meant to be shown.
+  const wanted = (cuts ?? [{ file: 0, start: Math.max(0, from), end: Infinity }])
+    // Without the sound, there can be nothing left. Going back to a key frame would only add what wasn't asked for.
+    .filter(({ start }) => start < to - SLIVER)
+    .map((cut) => ({ ...cut, end: Math.min(cut.end, to) }));
+  if (wanted.length === 0) {
+    throw new ExportError('The picture ends before what you’re keeping starts, so there is nothing to copy. Change the trim, or keep the sound.');
+  }
   const hasPicture = ({ end }: Cut) => first.timestamp < end - SLIVER;
   // A video needs at least one frame. The part that ends last is the nearest to it, and nothing else plays in between.
   const extended = wanted.some(hasPicture) ? null : wanted.reduce((a, b) => (b.end > a.end ? b : a));
@@ -94,6 +100,12 @@ export async function planCopy(track: InputVideoTrack, sound: InputAudioTrack | 
  */
 export const commandParts = (parts: readonly Cut[] | null, plan: CopyPlan | null) =>
   plan && (parts || plan.parts[0]!.start < 0) ? plan.parts : parts;
+
+/** When the last frame has been shown. */
+async function endOfPicture(sink: EncodedPacketSink): Promise<number> {
+  const last = await sink.getPacket(Infinity, METADATA);
+  return last ? last.timestamp + (last.duration || SOME_FRAME) : 0;
+}
 
 /** Where a copy from a key frame up to `end` really ends, once every frame that others need is in it. */
 async function endOfCopy(sink: EncodedPacketSink, first: EncodedPacket, end: number): Promise<number> {

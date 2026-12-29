@@ -33,6 +33,13 @@ const flipped: Patch = (bytes) => bytes.set([0xff, 0xff, 0, 0], findBox(bytes, '
 /** Without a list of key frames, every frame counts as one. */
 const allMarkedAsKeys: Patch = (bytes) => bytes.set(new TextEncoder().encode('free'), findBox(bytes, 'stss'));
 
+/** Turns the length that an MKV gives for every frame into padding, so that the last one has none. */
+const noFrameLength: Patch = (bytes) => {
+  const at = bytes.findIndex((_, i) => bytes[i] === 0x23 && bytes[i + 1] === 0xe3 && bytes[i + 2] === 0x83);
+  if (at < 0) throw new Error('There is no length for frames.');
+  bytes.set([0xec, 0x80 + (bytes[at + 3]! & 0x7f) + 2], at);
+};
+
 async function packetsOf(track: InputTrack) {
   const packets: EncodedPacket[] = [];
   for await (const packet of new EncodedPacketSink(track).packets()) packets.push(packet);
@@ -128,6 +135,34 @@ describe('planning a copy', () => {
     // Unless there would be no picture at all.
     const single = await planCopy(track, null, [part(0, 0.5)]);
     expect(single).toMatchObject({ early: 0, late: expect.closeTo(0.04, 3), length: expect.closeTo(0.04, 3) });
+  });
+  describe('without the sound of a file whose picture ends at 2 seconds, before it', () => {
+    const planSilent = async (parts: Cut[]) => planCopy((await clip('long-sound.mp4')).track, null, parts);
+
+    it.each([[[part(2.5, 4), part(0, 1)]], [[part(0, 1), part(2.5, 4)]]])('leaves out the part of %j from after the picture', async (parts) => {
+      const plan = await planSilent(parts);
+      expect(plan.parts).toEqual([{ file: 0, start: 0, end: expect.closeTo(1, 1) }]);
+      expect(plan).toMatchObject({ early: 0, kept: 0, late: 0 });
+    });
+    it.each([2, 2.5])('says so when the only part starts at %d', async (start) => {
+      await expect(planSilent([part(start, 4)])).rejects.toThrow('The picture ends before');
+    });
+    it('keeps a part that starts during the last frame', async () => {
+      const plan = await planSilent([part(2 - FRAME / 2, 4)]);
+      expect(plan.parts).toHaveLength(1);
+      expect(plan.parts[0]!.end).toBeCloseTo(2, 2);
+    });
+    it('keeps a part that starts at a last frame of unknown length', async () => {
+      const { track } = await clip('bframes.mkv', noFrameLength);
+      const frame = last(await packetsOf(track).then((packets) => packets.sort((a, b) => a.timestamp - b.timestamp)));
+      expect(frame.duration).toBe(0);
+      const plan = await planCopy(track, null, [part(frame.timestamp, 7)]);
+      expect(last(plan.parts).end).toBeGreaterThan(frame.timestamp);
+    });
+    it('keeps the part when the sound stays', async () => {
+      const plan = await planFor('long-sound.mp4', [part(2.5, 4)]);
+      expect(plan.parts[0]!.end).toBeCloseTo(4, 1);
+    });
   });
   it('doesn’t count ends that are a few frames late', async () => {
     const plan = await planFor('bframes.mp4', [part(2, 3.01)]);
