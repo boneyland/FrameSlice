@@ -2,7 +2,7 @@
 
 Known problems and ideas, none of them fixed. Last updated on 2026-12-26. Most were seen when the appearance redesign was tried on the owner's phone (Redmi Note 13 Pro+, with Firefox and Chrome).
 
-Remove an entry when it's done. "Seen" means that somebody watched it happen. "Read" means that it follows from the code but wasn't tried.
+Bugs found by audits are in [audits/STATUS.md](../audits/STATUS.md), with a fix plan in each report, and aren't repeated here. Remove an entry when it's done. "Seen" means that somebody watched it happen. "Read" means that it follows from the code but wasn't tried.
 
 ## Smaller faults
 

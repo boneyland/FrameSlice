@@ -173,6 +173,7 @@ tests/              Unit tests, mostly for core and state
 tests/browser/      Tests of the interface in a browser
 scripts/encoding/   Measures the size and quality of exports
 docs/               Backlog and how exports are encoded
+audits/             Audit reports, and STATUS.md with the latest of each area
 ```
 
 In WebCodecs, the picture quality setting maps to a bitrate, which also depends on the codec and the exported resolution (total number of pixels). For WebM in Chromium, it maps to a quantizer, which rises while a video runs over that bitrate. In FFmpeg, it maps to a CRF. The same setting gives similar, not identical, results in each. It doesn't affect sound.
@@ -191,7 +192,7 @@ Exports contain picture and sound only. **Find subtitles** reads the text subtit
 
 ## Limits
 
-These are by design or can't be helped. Known bugs are in the [backlog](docs/backlog.md).
+These are by design or can't be helped. Known bugs are in the [backlog](docs/backlog.md) and in the open findings of the [audits](audits/STATUS.md).
 
 - Subtitles stored as pictures, as on DVDs and Blu-rays, can't be saved.
 - The preview uses the browser's video player, so the browser must be able to play the file.
