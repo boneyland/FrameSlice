@@ -77,12 +77,20 @@ export async function* joinedAudio(
   }
 }
 
-/** How much of each channel goes to the left and right speakers, by number of channels. */
+/**
+ * How much of each channel goes to the left and right speakers, by number of channels, in the order the decoders give
+ * them: front left, front right, centre, bass, back left, back right, side left, side right, skipping those a layout
+ * hasn't (3: no bass or surround; 5: no bass). The bass is left out. 7 channels come as 6.1 or 7.0, which differ in
+ * the middle, so they're not here yet and keep only the front left and right.
+ */
 const HALF = Math.SQRT1_2;
 const speakers: Record<number, [left: number[], right: number[]]> = {
   1: [[1], [1]],
+  3: [[1, 0, HALF], [0, 1, HALF]],
   4: [[0.5, 0, 0.5, 0], [0, 0.5, 0, 0.5]],
+  5: [[1, 0, HALF, HALF, 0], [0, 1, HALF, 0, HALF]],
   6: [[1, 0, HALF, 0, HALF, 0], [0, 1, HALF, 0, 0, HALF]],
+  8: [[1, 0, HALF, 0, HALF, 0, HALF, 0], [0, 1, HALF, 0, 0, HALF, 0, HALF]],
 };
 
 /**

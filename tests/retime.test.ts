@@ -86,6 +86,29 @@ describe('converted sound', () => {
       expect(times[i]).toBeCloseTo(i / 48000, 6);
     });
   });
+  it.each<[number, number[]]>([
+    [3, []],
+    [5, []],
+    [6, [3]],
+    [8, [3]],
+  ])('keeps every channel but the bass of %i', async (channels, bass) => {
+    for (let heard = 0; heard < channels; heard++) {
+      const data = new Float32Array(100 * channels);
+      for (let i = 0; i < 100; i++) data[i * channels + heard] = 0.5;
+      async function* one() {
+        yield new AudioSample({ data, format: 'f32', sampleRate: 48000, numberOfChannels: channels, timestamp: 0 });
+      }
+      let loudest = 0;
+      for await (const sample of convertedAudio(one(), 48000)) {
+        const out = new Float32Array(sample.numberOfFrames * 2);
+        sample.copyTo(out, { planeIndex: 0, format: 'f32' });
+        sample.close();
+        loudest = Math.max(loudest, ...out.map(Math.abs));
+      }
+      if (bass.includes(heard)) expect(loudest, `channel ${heard}`).toBe(0);
+      else expect(loudest, `channel ${heard}`).toBeGreaterThan(0.3);
+    }
+  });
   it('starts afresh after a gap', async () => {
     const { times } = await read(convertedAudio(ramp(44100, 4, 2), 48000));
     expect(times.some((time) => Math.abs(time - (1 + 200 / 44100)) < 1e-6)).toBe(true);
