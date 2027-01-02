@@ -19,7 +19,7 @@ Browser tests and exports ran in Chrome, and commands with the installed FFmpeg,
 In this order, bugs first. Each item is one pull request, or a commit to `main` if it only changes documents. Tick it, with the number of its pull request, when it's done.
 
 - [x] 1. **Keep the picture that is showing when a part starts, in everything FFmpeg makes** (finding 1), #16
-- [ ] 2. **Keep all channels when joining files with surround sound** (finding 2)
+- [ ] 2. **Keep all channels when joining files with surround sound** (finding 2): 3, 5 and 8 channels done in PR NN; 7 waits on whether decoders give 6.1 or 7.0
 - [ ] 3. **Make WebM work with 5.1 sound from AC-3 files** (finding 3)
 - [ ] 4. **End or hold on to a drag when a file joins or its button goes away** (findings 4, 5 and 6)
 - [ ] 5. **Test that exports turn, flip and fit the picture** (finding 7)
